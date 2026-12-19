@@ -45,9 +45,21 @@ function Reporter() {
   const [confirmed, confirmReport] = useState(false);
   const running = useRef(false);
   const wake = useRef(null);
+  const screen = useRef(null);
+  async function keepScreenOn() {
+    try {
+      if (navigator.wakeLock && !document.hidden) screen.current = await navigator.wakeLock.request("screen");
+    } catch {}
+  }
   useEffect(() => {
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+    // Already agreed on this phone? Resume by itself when TrackerX is opened again.
+    if (!location.hash && localStorage.device) start();
     const refresh = () => {
-      if (!document.hidden && navigator.onLine) wake.current?.();
+      if (!document.hidden && navigator.onLine) {
+        keepScreenOn();
+        wake.current?.();
+      }
     };
     window.addEventListener("online", refresh);
     document.addEventListener("visibilitychange", refresh);
@@ -72,6 +84,7 @@ function Reporter() {
       const credential = localStorage.device;
       confirmReport(false);
       toggle(true);
+      keepScreenOn();
       set("Waiting for location permission…");
       while (running.current === session) {
         try {
@@ -127,6 +140,7 @@ function Reporter() {
   async function stop() {
     running.current = false;
     wake.current?.();
+    screen.current?.release?.();
     confirmReport(false);
     set("Sharing stopped");
     try {
