@@ -13,7 +13,7 @@ import { promisify } from "node:util";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 
 const SECRET = process.env.AUTH_SECRET || "";
-const DEFAULT_ADMIN = (process.env.DEFAULT_ADMIN_EMAIL || "gervaseanselm@gmail.com").toLowerCase();
+const DEFAULT_ADMIN = (process.env.DEFAULT_ADMIN_EMAIL || "").trim().toLowerCase();
 // Device secrets keep a plain digest; session/reset tokens are keyed with AUTH_SECRET.
 const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
 const mac = (s) => createHmac("sha256", SECRET).update(String(s)).digest("hex");
@@ -85,7 +85,7 @@ function ensure() {
   initialized ??= (async () => {
     await sql.unsafe(DDL);
     // Default manager: no password until they use "Forgot password" to set one.
-    await sql`insert into fleet_users(id,email,name) values(${randomUUID()},${DEFAULT_ADMIN},'Default manager') on conflict(email) do nothing`;
+    if (DEFAULT_ADMIN) await sql`insert into fleet_users(id,email,name) values(${randomUUID()},${DEFAULT_ADMIN},'Default manager') on conflict(email) do nothing`;
   })().catch((e) => {
     initialized = null;
     throw e;
@@ -317,8 +317,12 @@ export async function POST(req) {
       Number.isFinite(time) && Math.abs(Date.now() - time) < 60000
     ) {
       const rows =
-        await sql`update fleet_devices set lat=${lat},lng=${lng},accuracy=${accuracy},seen=now() where secret=${digest} and paired and active returning id`;
-      return rows.length ? reply({}) : fail("Device revoked", 403);
+        await sql`update fleet_devices set lat=${lat},lng=${lng},accuracy=${accuracy},seen=to_timestamp(${time}::double precision/1000)
+          where secret=${digest} and paired and active
+          and (seen is null or seen <= to_timestamp(${time}::double precision/1000)) returning id`;
+      if (rows.length) return reply({});
+      const [device] = await sql`select id from fleet_devices where secret=${digest} and paired and active`;
+      return device ? fail("Older location ignored", 409) : fail("Device revoked", 403);
     }
     return fail("Invalid request or old position");
   } catch (e) {

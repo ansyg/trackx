@@ -1,5 +1,5 @@
 import { useRef, useEffect, useState } from "react";
-import { zone } from "./zone.mjs";
+import { zone, livePoint, focusPoint } from "./zone.mjs";
 export default function OpenMap({ rows, selected, pick, colors, place }) {
   const ref = useRef(),
     [ready, set] = useState();
@@ -8,7 +8,7 @@ export default function OpenMap({ rows, selected, pick, colors, place }) {
       disposed = false;
     import("leaflet").then(({ default: L }) => {
       if (disposed) return;
-      map = L.map(ref.current).setView([-6.82, 39.27], 11);
+      map = L.map(ref.current).setView([-6.3, 35], 6);
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
         attribution:
@@ -29,7 +29,7 @@ export default function OpenMap({ rows, selected, pick, colors, place }) {
     map.on("click", click);
     for (const d of rows) {
       const center = [d.lat0, d.lng0],
-        point = d.seen ? [d.lat, d.lng] : center;
+        fix = livePoint(d);
       L.circle(center, {
         radius: d.radius,
         interactive: false,
@@ -37,7 +37,9 @@ export default function OpenMap({ rows, selected, pick, colors, place }) {
         weight: 1,
         fillOpacity: 0.08,
       }).addTo(group);
-      if (d.seen && selected === d.id)
+      if (!fix) continue;
+      const point = [fix.lat, fix.lng];
+      if (selected === d.id)
         L.circle(point, {
           radius: d.accuracy,
           interactive: false,
@@ -48,7 +50,7 @@ export default function OpenMap({ rows, selected, pick, colors, place }) {
       L.circleMarker(point, {
         radius: selected === d.id ? 12 : 8,
         color: colors[zone(d)] || "#59697c",
-        fillOpacity: d.seen ? 1 : 0,
+        fillOpacity: 1,
         bubblingMouseEvents: false,
       })
         .addTo(group)
@@ -60,10 +62,11 @@ export default function OpenMap({ rows, selected, pick, colors, place }) {
       group.remove();
     };
   }, [ready, rows, selected, place, pick, colors]);
-  const d = rows.find((x) => x.id === selected);
+  const focus = focusPoint(rows, selected);
   useEffect(() => {
-    if (ready && d)
-      ready.map.setView(d.seen ? [d.lat, d.lng] : [d.lat0, d.lng0], 16);
-  }, [ready, selected, d?.lat, d?.lng, d?.lat0, d?.lng0]);
+    if (!ready) return;
+    if (focus) ready.map.setView([focus.lat, focus.lng], 16);
+    else ready.map.setView([-6.3, 35], 6);
+  }, [ready, selected, focus?.lat, focus?.lng]);
   return <div ref={ref} className="map" />;
 }

@@ -2,10 +2,10 @@
 import { useState, useEffect, useRef } from "react";
 import OpenMap from "./OpenMap";
 import Script from "next/script";
-import { zone } from "./zone.mjs";
-async function api(action, key, data = {}) {
+import { zone, livePoint, focusPoint } from "./zone.mjs";
+async function api(action, key, data = {}, signal) {
   const r = await fetch("/api", {
-    method: "POST",
+    method: "POST", signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...data, key, action }),
   });
@@ -17,6 +17,20 @@ function Reporter() {
   const [msg, set] = useState("Location sharing is off"),
     [on, toggle] = useState(false);
   const running = useRef(false);
+  const wake = useRef(null);
+  useEffect(() => {
+    const refresh = () => {
+      if (!document.hidden && navigator.onLine) wake.current?.();
+    };
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      running.current = false;
+      wake.current?.();
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
   async function start() {
     if (running.current) return;
     const session = Symbol();
@@ -32,6 +46,7 @@ function Reporter() {
       set("Waiting for location permission…");
       while (running.current === session) {
         try {
+          if (!navigator.onLine) throw Error("Offline · no report sent");
           const pos = await new Promise((ok, no) =>
             navigator.geolocation.getCurrentPosition(ok, no, {
               enableHighAccuracy: true,
@@ -46,13 +61,13 @@ function Reporter() {
             lng,
             accuracy,
             time: pos.timestamp,
-          });
+          }, AbortSignal.timeout(12000));
           if (!running.current) {
             await api("stop", localStorage.device);
             break;
           }
           set(
-            "Shared at " +
+            lat.toFixed(5) + ", " + lng.toFixed(5) + " · Shared at " +
               new Date().toLocaleTimeString() +
               " · ±" +
               Math.round(accuracy) +
@@ -69,7 +84,12 @@ function Reporter() {
             set(e.message + " · retrying");
           }
         }
-        await new Promise((r) => setTimeout(r, 20000));
+        if (running.current !== session) break;
+        await new Promise(resolve => {
+          const finish = () => { clearTimeout(timer); wake.current = null; resolve(); };
+          const timer = setTimeout(finish, 20000);
+          wake.current = finish;
+        });
       }
     } catch (e) {
       running.current = false;
@@ -79,6 +99,7 @@ function Reporter() {
   }
   async function stop() {
     running.current = false;
+    wake.current?.();
     set("Sharing stopped");
     try {
       await api("stop", localStorage.device);
@@ -104,6 +125,7 @@ function Reporter() {
         <div className={"status" + (on ? " on" : "")} role="status">
           {msg}
         </div>
+        {on && <button className="btn" onClick={() => wake.current?.()}>Refresh location now</button>}
         <button className={on ? "btn ghost" : "btn"} onClick={on ? stop : start}>
           {on ? "Stop sharing" : "Allow and start sharing"}
         </button>
@@ -168,23 +190,24 @@ function Atlas({ rows, selected, pick, place }) {
           clickable: false,
         }),
       );
-      const position = d.seen ? { lat: d.lat, lng: d.lng } : center;
+      const position = livePoint(d);
+      if (!position) continue;
       const marker = new google.maps.Marker({
         map,
         position,
-        title: d.label + (d.seen ? "" : " • zone only"),
+        title: d.label + " · " + zone(d),
         icon: {
           path: google.maps.SymbolPath.CIRCLE,
           scale: selected === d.id ? 12 : 8,
           strokeWeight: 3,
-          strokeColor: d.seen ? "white" : color,
+          strokeColor: "white",
           fillColor: color,
-          fillOpacity: d.seen ? 1 : 0,
+          fillOpacity: 1,
         },
       });
       marker.addListener("click", () => pick(d.id));
       objects.push(marker);
-      if (d.seen && selected === d.id)
+      if (selected === d.id)
         objects.push(
           new google.maps.Circle({
             map,
@@ -198,15 +221,12 @@ function Atlas({ rows, selected, pick, place }) {
     }
     return () => objects.forEach((o) => o.setMap(null));
   }, [map, rows, selected]);
-  const d = rows.find((r) => r.id === selected);
+  const focus = focusPoint(rows, selected);
   useEffect(() => {
-    if (map && d) {
-      map.panTo(
-        d.seen ? { lat: d.lat, lng: d.lng } : { lat: d.lat0, lng: d.lng0 },
-      );
-      map.setZoom(16);
-    }
-  }, [map, selected, d?.lat, d?.lng]);
+    if (!map) return;
+    map.panTo(focus || { lat: -6.3, lng: 35 });
+    map.setZoom(focus ? 16 : 6);
+  }, [map, selected, focus?.lat, focus?.lng]);
   useEffect(() => {
     if (!map) return;
     const sub = map.addListener("click", (e) =>
@@ -222,8 +242,8 @@ function Atlas({ rows, selected, pick, place }) {
         onReady={() =>
           init(
             new google.maps.Map(ref.current, {
-              center: { lat: -6.82, lng: 39.27 },
-              zoom: 11,
+              center: { lat: -6.3, lng: 35 },
+              zoom: 6,
               streetViewControl: false,
             }),
           )
@@ -414,7 +434,7 @@ export default function Home() {
     }
   }
   useEffect(() => {
-    const dev = location.search === "?device";
+    const dev = new URLSearchParams(location.search).has("device");
     mode(dev);
     if (dev) return setChecking(false);
     enter().catch(() => {}).finally(() => setChecking(false));
@@ -422,24 +442,30 @@ export default function Home() {
   useEffect(() => {
     if (!key) return;
     let alive = true;
-    const timer = setInterval(
-      () =>
-        api("list", key)
+    let request = 0;
+    const refresh = () => {
+      const seq = ++request;
+      api("list", key, {}, AbortSignal.timeout(9000))
           .then((r) => {
-            if (alive) {
+            if (alive && seq === request) {
               save(r);
               warn("");
             }
           })
           .catch((e) => {
-            if (!alive) return;
+            if (!alive || seq !== request) return;
+            save(rows => [...rows]);
             if (e.message === "Please sign in") location.reload();
             else warn("Refresh failed · showing cached positions");
-          }),
-      10000,
-    );
+          });
+    };
+    const timer = setInterval(refresh, 10000);
+    window.addEventListener("online", refresh);
+    window.addEventListener("focus", refresh);
     return () => {
       alive = false;
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("focus", refresh);
       clearInterval(timer);
     };
   }, [key]);
@@ -668,7 +694,7 @@ export default function Home() {
                       <span className={"dot " + (tone[z] || "idle")} />
                       <span className="who">
                         <b>{d.label}</b>
-                        <small>{d.seen ? "Updated " + ago(d.seen) : d.phone}</small>
+                        <small>{d.seen ? (z === "Stale" ? "Last known · " : "Updated ") + ago(d.seen) : "No location reported"}</small>
                       </span>
                       <span className={"badge " + (tone[z] || "idle")}>{z}</span>
                     </button>
@@ -678,16 +704,17 @@ export default function Home() {
                   </div>
                   {open && (
                     <div className="detail">
+                      {!livePoint(d) && d.active && <p role="status">{d.paired ? "No current location. Open /?device in the paired browser, allow location and start sharing." : "Open the invitation on the device to start sharing. The saved zone is only a boundary."}</p>}
                       <dl>
                         <div><dt>Phone</dt><dd>{d.phone}</dd></div>
                         <div><dt>WhatsApp</dt><dd>{d.wa}</dd></div>
                         <div><dt>Zone</dt><dd>{d.radius} m</dd></div>
                         <div><dt>Status</dt><dd>{d.active ? "Active" : "Deactivated"}</dd></div>
                         {d.seen && <div><dt>Accuracy</dt><dd>±{Math.round(d.accuracy)} m</dd></div>}
-                        {d.seen && <div className="wide"><dt>Last fix</dt><dd>{new Date(d.seen).toLocaleString()}<br />{d.lat.toFixed(5)}, {d.lng.toFixed(5)}</dd></div>}
+                        {d.seen && <div className="wide"><dt>{z === "Stale" ? "Last known · not current" : "Latest report"}</dt><dd>{new Date(d.seen).toLocaleString()}<br />{d.lat.toFixed(5)}, {d.lng.toFixed(5)}</dd></div>}
                       </dl>
                       <div className="actions">
-                        {d.seen && (
+                        {livePoint(d) && (
                           <a className="btn ghost sm" target="_blank" rel="noreferrer" href={"https://www.google.com/maps/search/?api=1&query=" + d.lat + "," + d.lng}>
                             <Icon d={I.ext} size={16} /> Google Maps
                           </a>
@@ -723,7 +750,7 @@ export default function Home() {
             })}
           </ul>
           <p className="legend">
-            <span className="dot ok" /> Inside <span className="dot bad" /> Outside <span className="dot warn" /> Uncertain <span className="dot idle" /> No recent fix / inactive. Hollow pins show zones only.
+            <span className="dot ok" /> Inside <span className="dot bad" /> Outside <span className="dot warn" /> Uncertain <span className="dot idle" /> No recent fix / inactive. Circles show assigned zones. Pins disappear after 90 seconds without a fresh report.
           </p>
           <Mark />
         </div>

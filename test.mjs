@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { zone } from "./app/zone.mjs";
+import { zone, livePoint, focusPoint } from "./app/zone.mjs";
 const d = {
   lat: 0,
   lng: 0,
@@ -25,7 +25,7 @@ test("device lifecycle", { skip: !(process.env.TEST_URL && process.env.TEST_COOK
   async function call(action, key, data = {}, status = 200) {
     const res = await fetch(process.env.TEST_URL + "/api", {
       method: "POST",
-      headers: { "Content-Type": "application/json", cookie: process.env.TEST_COOKIE },
+      headers: { "Content-Type": "application/json", cookie: key === admin ? process.env.TEST_COOKIE : "" },
       body: JSON.stringify({ action, key, ...data }),
     });
     const body = await res.json();
@@ -50,6 +50,10 @@ test("device lifecycle", { skip: !(process.env.TEST_URL && process.env.TEST_COOK
     (await call("list", admin)).find((r) => r.label === label);
   const row = await read();
   assert.equal(zone(row), "Inside");
+  const moved = { lat: -6.17, lng: 35.74, accuracy: 10, time: point.time + 1 };
+  await call("report", credential, moved);
+  await call("report", credential, point, 409);
+  assert.deepEqual(livePoint(await read()), { lat: moved.lat, lng: moved.lng });
   await call("edit", admin, {
     id: row.id,
     label,
@@ -69,4 +73,16 @@ test("device lifecycle", { skip: !(process.env.TEST_URL && process.env.TEST_COOK
   await call("delete", admin, { id: row.id });
   await call("report", replacement.credential, point, 403);
   await call("report", credential, point, 403);
+});
+
+test("Dar zone stays fixed while live position moves to Dodoma", () => {
+  const dar = { ...d, id:"phone", lat:-6.82, lng:39.27, lat0:-6.82, lng0:39.27 };
+  const dodoma = { ...dar, lat:-6.17, lng:35.74 };
+  assert.equal(zone(dar), "Inside");
+  assert.equal(zone(dodoma), "Outside");
+  assert.deepEqual(focusPoint([dodoma], ""), { lat:-6.17, lng:35.74 });
+  assert.deepEqual(focusPoint([dar,{...dodoma,id:"other"}],"other"),livePoint(dodoma));
+  assert.equal(livePoint(dar, Date.parse(dar.seen)+90001), null);
+  assert.equal(focusPoint([{...dar,seen:null}], "phone"), null);
+  assert.equal(livePoint({...dar,active:false}), null);
 });
