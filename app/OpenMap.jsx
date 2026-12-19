@@ -1,6 +1,6 @@
 import { useRef, useEffect, useState } from "react";
-import { zone, livePoint, focusPoint } from "./zone.mjs";
-export default function OpenMap({ rows, selected, pick, colors, place }) {
+import { zone, livePoint, reportedPoint, mapPoints, distanceText } from "./zone.mjs";
+export default function OpenMap({ rows, selected, pick, colors, place, view }) {
   const ref = useRef(),
     [ready, set] = useState(),
     [unavailable, setUnavailable] = useState(false);
@@ -32,7 +32,7 @@ export default function OpenMap({ rows, selected, pick, colors, place }) {
     map.on("click", click);
     for (const d of rows) {
       const center = [d.lat0, d.lng0],
-        fix = livePoint(d);
+        fix = reportedPoint(d);
       L.circle(center, {
         radius: d.radius,
         interactive: false,
@@ -40,16 +40,23 @@ export default function OpenMap({ rows, selected, pick, colors, place }) {
         weight: 1,
         fillOpacity: 0.08,
       }).addTo(group);
+      const label = document.createElement("span");
+      label.textContent = d.label + " · Registered location";
+      const icon = L.divIcon({className:"saved-pin",iconSize:[24,32],iconAnchor:[12,32]});
+      L.marker(center,{icon, title:label.textContent, bubblingMouseEvents:false})
+        .addTo(group).bindTooltip(label).on("click",()=>pick(d.id));
       if (!fix) continue;
       const point = [fix.lat, fix.lng];
-      if (selected === d.id)
+      if (selected === d.id || rows.length === 1)
+        L.polyline([center,point],{color:livePoint(d) ? "#3055bd" : "#687581",weight:2,interactive:false}).addTo(group);
+      if (livePoint(d) && selected === d.id)
         L.circle(point, {
           radius: d.accuracy,
           interactive: false,
           weight: 1,
         }).addTo(group);
       const title = document.createElement("span");
-      title.textContent = d.label + " · " + zone(d);
+      title.textContent = d.label + (livePoint(d) ? " · Current" : " · Last known") + " · " + distanceText(d);
       L.circleMarker(point, {
         radius: selected === d.id ? 12 : 8,
         color: colors[zone(d)] || "#59697c",
@@ -65,12 +72,13 @@ export default function OpenMap({ rows, selected, pick, colors, place }) {
       group.remove();
     };
   }, [ready, rows, selected, place, pick, colors]);
-  const focus = focusPoint(rows, selected);
+  const boundsKey = JSON.stringify(mapPoints(rows, selected, view.mode));
   useEffect(() => {
     if (!ready) return;
-    if (focus) ready.map.setView([focus.lat, focus.lng], 16);
-    else ready.map.setView([-6.3, 35], 6);
-  }, [ready, selected, focus?.lat, focus?.lng]);
+    const points = JSON.parse(boundsKey).map(p => [p.lat,p.lng]);
+    if (points.length) ready.map.fitBounds(points,{padding:[60,60],maxZoom:16,animate:false});
+    else ready.map.setView([-6.3,35],6);
+  }, [ready, selected, boundsKey, view]);
   return <>
     <div ref={ref} className="map" />
     {unavailable && <div role="status" className="tile-warning">Map tiles unavailable. Check your connection.</div>}

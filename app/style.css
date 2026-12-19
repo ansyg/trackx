@@ -222,3 +222,14 @@ sup { font-size: .45em; font-weight: 600; margin-left: 1px; vertical-align: supe
 .device .btn + .btn {margin-top:10px}
 @media(max-width:760px){.map-frame{grid-row:1}.map-summary{bottom:38px;font-size:11px;padding:8px 14px}main{grid-template-columns:minmax(0,1fr)}.body{padding:14px}.top{padding:12px 16px}}
 .tile-warning {position:absolute;top:16px;left:50%;transform:translateX(-50%);z-index:1000;padding:10px 14px;border-radius:10px;color:#743606;background:#fff4d9;font-size:13px;max-width:65%;pointer-events:none}
+.saved-pin:before,.pin-key{content:"";display:inline-block;background:#365ece;border:2px solid white;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 1px 5px #10234c55}
+.saved-pin:before{width:21px;height:21px}
+.pin-key,.report-key{display:inline-block;width:12px;height:12px;margin-right:6px}
+.report-key{border-radius:50%}
+.locations{display:grid;gap:4px;background:#eef4fc;padding:12px;border-radius:12px;margin:10px 0;font-size:13px}
+.locations a{color:#214e97;font-weight:700;margin-top:6px}
+.locations small{color:#435973}
+.map-switch{position:absolute;bottom:82px;left:50%;transform:translateX(-50%);display:flex;background:white;border-radius:12px;padding:4px;box-shadow:0 4px 14px #162e4526;z-index:1001;white-space:nowrap}
+.map-switch button{font:inherit;cursor:pointer;font-size:12px;font-weight:700;padding:9px;border:none;background:white;color:#153443;border-radius:8px}
+.map-switch button[aria-pressed=true]{background:#123c4d;color:white}
+@media(max-width:480px){.map-switch button{font-size:11px;padding:7px}}

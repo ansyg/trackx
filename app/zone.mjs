@@ -2,13 +2,7 @@ export function zone(d, now = Date.now()) {
   if (d.active === false) return "Inactive";
   if (!d.seen) return d.paired ? "Paused" : "Unpaired";
   if (!livePoint(d, now)) return "Stale";
-  const r = Math.PI / 180;
-  const h =
-    Math.sin(((d.lat - d.lat0) * r) / 2) ** 2 +
-    Math.cos(d.lat * r) *
-      Math.cos(d.lat0 * r) *
-      Math.sin(((d.lng - d.lng0) * r) / 2) ** 2;
-  const distance = 12742000 * Math.asin(Math.sqrt(Math.min(1, h)));
+  const distance = distanceFromZone(d);
   return distance + d.accuracy <= d.radius
     ? "Inside"
     : distance - d.accuracy > d.radius
@@ -27,4 +21,38 @@ export function focusPoint(rows, selected) {
   if (row) return livePoint(row);
   const points = rows.map(d => livePoint(d)).filter(Boolean);
   return points.length === 1 ? points[0] : null;
+}
+
+
+export function reportedPoint(d) {
+  return d?.seen && Number.isFinite(d.lat) && Number.isFinite(d.lng)
+    ? { lat: d.lat, lng: d.lng } : null;
+}
+
+export function distanceFromZone(d) {
+  if (!reportedPoint(d)) return null;
+  const r = Math.PI / 180;
+  const h =
+    Math.sin(((d.lat - d.lat0) * r) / 2) ** 2 +
+    Math.cos(d.lat * r) *
+      Math.cos(d.lat0 * r) *
+      Math.sin(((d.lng - d.lng0) * r) / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(Math.min(1, h)));
+}
+
+export function distanceText(d) {
+  const metres = distanceFromZone(d);
+  if (metres === null) return "No report";
+  return metres < 1000 ? Math.round(metres) + " m" : (metres/1000).toFixed(2) + " km";
+}
+
+export function mapPoints(rows, selected, mode) {
+  const row = rows.find(d => d.id === selected);
+  return (row ? [row] : rows).flatMap(d => {
+    const saved = { lat: d.lat0, lng: d.lng0 };
+    const report = reportedPoint(d);
+    if (!report || (row && mode === "saved")) return [saved];
+    if (row && mode === "report") return [report];
+    return [saved, report];
+  });
 }

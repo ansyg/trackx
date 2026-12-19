@@ -3,7 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { fields, states, imei } from "../lib/assets.mjs";
 import OpenMap from "./OpenMap";
 import Script from "next/script";
-import { zone, livePoint, focusPoint } from "./zone.mjs";
+import { zone, livePoint, reportedPoint, mapPoints, distanceText } from "./zone.mjs";
 async function api(action, key, data = {}, signal) {
   const r = await fetch("/api", {
     method: "POST", signal,
@@ -170,7 +170,7 @@ const I = {
   check: "M20 6 9 17l-5-5",
   team: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
 };
-function Atlas({ rows, selected, pick, place }) {
+function Atlas({ rows, selected, pick, place, view }) {
   const ref = useRef(),
     [map, init] = useState(null);
   const key = process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY;
@@ -191,12 +191,26 @@ function Atlas({ rows, selected, pick, place }) {
           clickable: false,
         }),
       );
-      const position = livePoint(d);
+      const saved = new google.maps.Marker({
+        map, position: center, title: d.label + " · Registered location",
+        icon: { path: "M0 0 C-3 -5 -12 -14 -12 -22 A12 12 0 1 1 12 -22 C12 -14 3 -5 0 0 Z",
+          fillColor: "#365ece", fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2 },
+      });
+      saved.addListener("click", () => pick(d.id));
+      objects.push(saved);
+      const position = reportedPoint(d);
+      const current = livePoint(d);
       if (!position) continue;
+      if (selected === d.id || rows.length === 1) {
+        objects.push(new google.maps.Polyline({
+          map, path: [center, position], geodesic: true, clickable: false,
+          strokeColor: current ? "#3055bd" : "#687581", strokeOpacity: .85, strokeWeight: 2,
+        }));
+      }
       const marker = new google.maps.Marker({
         map,
         position,
-        title: d.label + " · " + zone(d),
+        title: d.label + (current ? " · Current" : " · Last known") + " · " + distanceText(d),
         icon: {
           path: google.maps.SymbolPath.CIRCLE,
           scale: selected === d.id ? 12 : 8,
@@ -208,7 +222,7 @@ function Atlas({ rows, selected, pick, place }) {
       });
       marker.addListener("click", () => pick(d.id));
       objects.push(marker);
-      if (selected === d.id)
+      if (current && selected === d.id)
         objects.push(
           new google.maps.Circle({
             map,
@@ -222,12 +236,18 @@ function Atlas({ rows, selected, pick, place }) {
     }
     return () => objects.forEach((o) => o.setMap(null));
   }, [map, rows, selected]);
-  const focus = focusPoint(rows, selected);
+  const boundsKey = JSON.stringify(mapPoints(rows, selected, view.mode));
   useEffect(() => {
     if (!map) return;
-    map.panTo(focus || { lat: -6.3, lng: 35 });
-    map.setZoom(focus ? 16 : 6);
-  }, [map, selected, focus?.lat, focus?.lng]);
+    const points = JSON.parse(boundsKey);
+    if (!points.length) { map.setCenter({lat:-6.3,lng:35}); map.setZoom(6); return; }
+    if (points.every(p => p.lat === points[0].lat && p.lng === points[0].lng)) {
+      map.setCenter(points[0]); map.setZoom(16); return;
+    }
+    const bounds = new google.maps.LatLngBounds();
+    points.forEach(p => bounds.extend(p));
+    map.fitBounds(bounds, 70);
+  }, [map, selected, boundsKey, view]);
   useEffect(() => {
     if (!map) return;
     const sub = map.addListener("click", (e) =>
@@ -235,7 +255,7 @@ function Atlas({ rows, selected, pick, place }) {
     );
     return () => sub.remove();
   }, [map, place]);
-  if (!key) return <OpenMap {...{ rows, selected, pick, place, colors }} />;
+  if (!key) return <OpenMap {...{ rows, selected, pick, place, colors, view }} />;
   return (
     <>
       <Script
@@ -472,8 +492,17 @@ export default function Home() {
     [error, warn] = useState(""),
     [add, show] = useState(false),
     [invite, link] = useState(""),
-    [selected, pick] = useState(""),
+    [selected, setSelected] = useState(""),
+    [view, setView] = useState({mode:"both"}),
     [checking, setChecking] = useState(true);
+  function pick(id) {
+    setSelected(id);
+    setView({mode:"both"});
+  }
+  function pickPin(id) {
+    pick(id);
+    requestAnimationFrame(() => document.querySelector(".card2.active")?.scrollIntoView({block:"nearest"}));
+  }
   async function enter() {
     const r = await api("session", "x");
     if (r.ok) {
@@ -561,6 +590,7 @@ export default function Home() {
         s.toLowerCase().replaceAll(" ", "").includes(q.toLowerCase().replaceAll(" ", "")),
       ),
   );
+  const chosen = filtered.find(d => d.id === selected);
   const scrollTop = () => {
     const el = document.querySelector(".body");
     if (el) el.scrollTop = 0;
@@ -766,6 +796,7 @@ export default function Home() {
                         <b>{d.label}</b>
                         {d.asset?.assetTag && <small>{d.asset.assetTag}</small>}
                         {d.asset?.recovery && d.asset.recovery !== "Normal" && <strong className="asset-flag">{d.asset.recovery}</strong>}
+                        {reportedPoint(d) && <small>{distanceText(d)} from pin{livePoint(d) ? "" : " · last known"}</small>}
                         <small>{d.seen ? (z === "Stale" ? "Last known · " : "Updated ") + ago(d.seen) : "No location reported"}</small>
                       </span>
                       <span className={"badge " + (tone[z] || "idle")}>{z}</span>
@@ -776,6 +807,17 @@ export default function Home() {
                   </div>
                   {open && (
                     <div className="detail">
+                      <div className="locations">
+                        <b>{reportedPoint(d) ? distanceText(d) + " from registered pin" : "Registered location"}</b>
+                        <small>{reportedPoint(d) ? (livePoint(d) ? "Straight-line distance · latest report" : "Straight-line distance · last known only") : "Waiting for a device report"}</small>
+                        <a target="_blank" rel="noreferrer" href={"https://www.google.com/maps/search/?api=1&query="+d.lat0+","+d.lng0}>
+                          <span className="pin-key"/> Saved pin · View on Maps ↗
+                        </a>
+                        <small>{d.lat0.toFixed(5)}, {d.lng0.toFixed(5)}</small>
+                        {reportedPoint(d) && <a target="_blank" rel="noreferrer" href={"https://www.google.com/maps/search/?api=1&query="+d.lat+","+d.lng}>
+                          <span className="report-key" style={{background:colors[z] || "#667589"}}/> {livePoint(d) ? "Current" : "Last known"} · View on Maps ↗
+                        </a>}
+                      </div>
                       {!livePoint(d) && d.active && <p role="status">{d.paired ? "No current location. Open /?device in the paired browser, allow location and start sharing." : "Open the invitation on the device to start sharing. The saved zone is only a boundary."}</p>}
                       <dl>
                         {Object.entries(fields).map(([name,title]) => d.asset?.[name] &&
@@ -790,11 +832,6 @@ export default function Home() {
                         {d.seen && <div className="wide"><dt>{z === "Stale" ? "Last known · not current" : "Latest report"}</dt><dd>{new Date(d.seen).toLocaleString()}<br />{d.lat.toFixed(5)}, {d.lng.toFixed(5)}</dd></div>}
                       </dl>
                       <div className="actions">
-                        {livePoint(d) && (
-                          <a className="btn ghost sm" target="_blank" rel="noreferrer" href={"https://www.google.com/maps/search/?api=1&query=" + d.lat + "," + d.lng}>
-                            <Icon d={I.ext} size={16} /> Google Maps
-                          </a>
-                        )}
                         <button className="btn ghost sm" onClick={() => { edit(d); show(true); link(""); scrollTop(); }}>
                           <Icon d={I.edit} size={16} /> Edit
                         </button>
@@ -826,13 +863,21 @@ export default function Home() {
             })}
           </ul>
           <p className="legend">
-            <span className="dot ok" /> Inside <span className="dot bad" /> Outside <span className="dot warn" /> Uncertain <span className="dot idle" /> No recent fix / inactive. Circles show assigned zones. Pins disappear after 90 seconds without a fresh report.
+            <span className="dot ok" /> Inside <span className="dot bad" /> Outside <span className="dot warn" /> Uncertain <span className="dot idle" /> No recent fix / inactive. Blue pins mark saved locations. Grey dots show last known reports after 90 seconds.
           </p>
           <Mark />
         </div>
       </aside>
       <div className="map-frame">
-        <Atlas place={place} rows={filtered} selected={selected} pick={pick} />
+        <Atlas place={place} rows={filtered} selected={selected} pick={pickPin} view={view} />
+        {chosen && <div className="map-switch">
+          <button onClick={()=>setView({mode:"saved"})} aria-pressed={view.mode==="saved"}>Saved pin</button>
+          {reportedPoint(chosen) && <>
+            <button onClick={()=>setView({mode:"report"})} aria-pressed={view.mode==="report"}>{livePoint(chosen) ? "Current" : "Last known"}</button>
+            <button onClick={()=>setView({mode:"both"})} aria-pressed={view.mode==="both"}>Both · {distanceText(chosen)}</button>
+          </>}
+          <button aria-label="Show fleet" onClick={()=>pick("")}>×</button>
+        </div>}
         <div className="map-summary"><span className="dot ok"/>{filtered.filter(d=>livePoint(d)).length} reporting <span>of {filtered.length} shown</span></div>
       </div>
       {toast && <div className="toast" role="status">{toast}</div>}

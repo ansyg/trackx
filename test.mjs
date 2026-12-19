@@ -132,3 +132,22 @@ test("dual SIM inventory, masking, search, rollback and release", {skip: !(proce
   } finally { await run("delete",{id}); }
   assert.equal((await run("lookup",{imei:two})).id,null);
 });
+
+import { distanceText, mapPoints, reportedPoint } from "./app/zone.mjs";
+test("registered pin, live comparison and last known report remain distinct", () => {
+  const row = {...d,id:"trip",lat0:-6.82,lng0:39.27,lat:-6.17,lng:35.74};
+  const saved = {lat:row.lat0,lng:row.lng0};
+  const report = {lat:row.lat,lng:row.lng};
+  assert.deepEqual(mapPoints([row],"trip","both"),[saved,report]);
+  assert.deepEqual(mapPoints([row],"trip","report"),[report]);
+  assert.deepEqual(mapPoints([row],"trip","saved"),[saved]);
+  assert.match(distanceText(row),/^39[0-9]\.\d{2} km$/);
+  assert.equal(distanceText(d),"0 m");
+  row.seen = "2001-01-01";
+  assert.equal(livePoint(row),null);
+  assert.deepEqual(reportedPoint(row),report);
+  assert.deepEqual(mapPoints([row],"trip","both"),[saved,report]);
+  row.seen = null;
+  assert.deepEqual(mapPoints([row],"trip","both"),[saved]);
+  assert.equal(distanceText(row),"No report");
+});
