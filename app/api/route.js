@@ -136,7 +136,8 @@ const appUrl = (req) => {
 async function issueLink(req, user, kind) {
   const t = token();
   const hours = kind === "invite" ? 24 : 1;
-  await sql`delete from fleet_resets where user_id=${user.id}`;
+  // Keep earlier links valid (people click an older email); cap how many stay open per person.
+  await sql`delete from fleet_resets where user_id=${user.id} and token not in (select token from fleet_resets where user_id=${user.id} order by expires desc limit 4)`;
   await sql`insert into fleet_resets(token,user_id,expires) values(${mac(t)},${user.id},now()+make_interval(hours => ${hours}))`;
   const mail = buildLinkEmail({ kind, name: user.name, link: appUrl(req) + "/?reset=" + t });
   const r = await trySendEmail({ to: user.email, ...mail });
@@ -204,6 +205,7 @@ export async function POST(req) {
       if (!r) return fail("This link is invalid or has expired. Request a new one.", 403);
       const [u] = await sql`update fleet_users set pass=${await hashPassword(password)} where id=${r.user_id} and active returning id,email`;
       if (!u) return fail("This account is deactivated.", 403);
+      await sql`delete from fleet_resets where user_id=${u.id}`;
       await sql`delete from fleet_sessions where user_id=${u.id}`;
       await audit("password-set", u.email, u.email);
       return reply({}, 200, await startSession(u.id));

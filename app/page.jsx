@@ -448,6 +448,9 @@ function Auth({ onDone }) {
               {mode === "signin" && (
                 <button className="linkbtn" onClick={() => { setErr(""); setMode("forgot"); }}>Forgot password? · First time here?</button>
               )}
+              {mode === "reset" && (
+                <button className="linkbtn" onClick={() => { setErr(""); history.replaceState(null, "", "/"); setMode("forgot"); }}>Link not working? Request a new one</button>
+              )}
               {mode === "forgot" && (
                 <button className="linkbtn" onClick={() => { setErr(""); setMode("signin"); }}>← Back to sign in</button>
               )}
