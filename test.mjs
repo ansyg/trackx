@@ -86,3 +86,49 @@ test("Dar zone stays fixed while live position moves to Dodoma", () => {
   assert.equal(focusPoint([{...dar,seen:null}], "phone"), null);
   assert.equal(livePoint({...dar,active:false}), null);
 });
+
+import { imei } from "./lib/assets.mjs";
+const one = "490154203237518", two = "356938035643809";
+test("IMEI format, checksum and separators", () => {
+  assert.equal(imei("49015420-323751-8"),one);
+  for (const invalid of ["", one.slice(1), one+"0", one.slice(0,-1)+"9","0".repeat(15),"x"+two])
+    assert.equal(imei(invalid),null);
+});
+test("dual SIM inventory, masking, search, rollback and release", {skip: !(process.env.TEST_URL && process.env.TEST_COOKIE)}, async () => {
+  async function run(action,data={},status=200,auth=true) {
+    const r=await fetch(process.env.TEST_URL+"/api",{method:"POST",headers:{"Content-Type":"application/json",cookie:auth?process.env.TEST_COOKIE:""},body:JSON.stringify({action,...data})});
+    const result=await r.json();
+    assert.equal(r.status,status,JSON.stringify(result));
+    return result;
+  }
+  const asset={label:crypto.randomUUID(),number:"+12025550102",whatsapp:"+12025550102",lat:0,lng:0,radius:200,assetTag:crypto.randomUUID(),branch:"Dodoma",imei1:one,imei2:two};
+  await run("lookup",{imei:one},403,false);
+  await run("add",{...asset,imei1:"123"},400);
+  await run("add",{...asset,imei2:one},400);
+  await run("add",asset);
+  const id=(await run("lookup",{imei:two})).id;
+  assert.ok(id);
+  const read=async()=> (await run("list")).find(d=>d.id===id);
+  try {
+    const row=await read();
+    assert.equal(row.suffix1,one.slice(-4));
+    assert.equal(row.suffix2,two.slice(-4));
+    assert.equal(row.asset.branch,"Dodoma");
+    assert.ok(!JSON.stringify(row).includes(one));
+    const dup={...asset,label:crypto.randomUUID(),imei1:"",imei2:""};
+    assert.match((await run("add",dup,400)).error,/Asset number/);
+    await run("add",{...dup,assetTag:"",imei2:one},400);
+    const edit={...asset,id,imei1:"",imei2:"",recovery:"Lost"};
+    await run("edit",edit);
+    assert.equal((await read()).asset.recovery,"Lost");
+    await run("edit",{...edit,branch:"Arusha",imei1:two},400);
+    assert.equal((await read()).asset.branch,"Dodoma");
+    assert.equal((await run("lookup",{imei:one})).id,id);
+    await run("edit",{...edit,imei1:two,imei2:one});
+    assert.equal((await read()).suffix2,one.slice(-4));
+    await run("edit",{...edit,clear2:"on",recovery:"Recovered"});
+    assert.equal((await run("lookup",{imei:one})).id,null);
+    assert.equal((await read()).asset.recovery,"Recovered");
+  } finally { await run("delete",{id}); }
+  assert.equal((await run("lookup",{imei:two})).id,null);
+});

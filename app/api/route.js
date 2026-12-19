@@ -1,3 +1,4 @@
+import { fields, states, imei } from "../../lib/assets.mjs";
 import postgres from "postgres";
 import { trySendEmail, emailSettings } from "../../lib/mailer.js";
 import { buildLinkEmail, buildTestEmail } from "../../lib/email.js";
@@ -78,7 +79,18 @@ create table if not exists fleet_resets(
 create table if not exists fleet_hits(
  bucket text not null, window_start bigint not null, n int not null default 0,
  primary key(bucket, window_start)
-);`;
+);
+alter table fleet_devices add column if not exists asset jsonb not null default '{}'::jsonb;
+create unique index if not exists fleet_asset_tag on fleet_devices(lower(asset->>'assetTag'))
+ where coalesce(asset->>'assetTag','') <> '';
+create table if not exists fleet_imei(
+ device_id uuid not null references fleet_devices(id) on delete cascade,
+ slot smallint not null check(slot in (1,2)),
+ fingerprint text not null unique,
+ suffix char(4) not null,
+ primary key(device_id,slot)
+);
+`;
 let sql, initialized;
 const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
 function ensure() {
@@ -134,10 +146,11 @@ async function issueLink(req, user, kind) {
 
 export async function POST(req) {
   try {
+    const body = await req.json();
     const {
       action, key, label, number, whatsapp, lat, lng, radius, id, accuracy, time,
       email, name, password, active,
-    } = await req.json();
+    } = body;
     if (!url || SECRET.length < 32)
       return fail("Server is not configured (DATABASE_URL, AUTH_SECRET)", 503);
     const device = ["pair", "report", "stop"].includes(action);
@@ -271,9 +284,20 @@ export async function POST(req) {
     }
     if (action === "audit")
       return reply(await sql`select at,actor,action,target from fleet_audit order by at desc limit 100`);
+    const fingerprint = digits => mac("trackx-imei:" + digits);
+    if (action === "lookup") {
+      const digits = imei(body.imei);
+      if (!digits) return fail("Enter a valid 15-digit IMEI");
+      const [match] = await sql`select device_id from fleet_imei where fingerprint=${fingerprint(digits)}`;
+      await log("imei lookup", match?.device_id || "no match");
+      return reply({ id: match?.device_id || null });
+    }
     if (action === "list")
       return reply(
-        await sql`select id,label,phone,wa,lat0,lng0,radius,paired,active,lat,lng,accuracy,seen from fleet_devices order by label`,
+        await sql`select id,label,phone,wa,lat0,lng0,radius,paired,active,lat,lng,accuracy,seen,asset,
+          (select suffix from fleet_imei where device_id=d.id and slot=1) as suffix1,
+          (select suffix from fleet_imei where device_id=d.id and slot=2) as suffix2
+          from fleet_devices d order by label`,
       );
     if (action === "add" || action === "edit") {
       const p = phone(number),
@@ -281,16 +305,51 @@ export async function POST(req) {
       if (!p || !w || !label?.trim() || label.length > 60 || !valid(lat, lng) ||
         !Number.isInteger(radius) || radius < 10 || radius > 500000)
         return fail("Check international numbers, label and zone");
-      if (action === "edit") {
-        const rows =
-          await sql`update fleet_devices set label=${label.trim()}, phone=${p},wa=${w},lat0=${lat},lng0=${lng},radius=${radius} where id=${id} returning id`;
-        if (rows.length) await log("edit", id);
-        return rows.length ? reply({}) : fail("Device missing");
+      const asset = {};
+      for (const field of Object.keys(fields)) {
+        if (!(field in body)) continue;
+        if (typeof body[field] !== "string" || body[field].length > 100)
+          return fail("Invalid " + fields[field]);
+        asset[field] = body[field].trim();
       }
-      const invite = token();
-      await sql`insert into fleet_devices(id,label,phone,wa,lat0,lng0,radius,secret,expires) values(${randomUUID()},${label.trim()},${p},${w},${lat},${lng},${radius},${hash(invite)},now()+interval '15 minutes')`;
-      await log("add", label.trim());
-      return reply({ invite });
+      if (body.recovery !== undefined) {
+        if (!states.includes(body.recovery)) return fail("Invalid recovery status");
+        asset.recovery = body.recovery;
+      }
+      const changes = [];
+      for (const slot of [1,2]) {
+        const input = body["imei" + slot];
+        const clear = body["clear" + slot] === "on";
+        if (!input && !clear) continue;
+        if (clear && input) return fail("Choose remove or replace for IMEI " + slot);
+        const digits = imei(input);
+        if (!clear && !digits) return fail("Invalid IMEI " + slot + ". Check all 15 digits.");
+        changes.push({ slot, digits });
+      }
+      const adding = action === "add";
+      const deviceId = adding ? randomUUID() : id;
+      const invite = adding ? token() : null;
+      const saved = await sql.begin(async tx => {
+        if (adding) {
+          await tx`insert into fleet_devices(id,label,phone,wa,lat0,lng0,radius,secret,expires,asset)
+            values(${deviceId},${label.trim()},${p},${w},${lat},${lng},${radius},${hash(invite)},now()+interval '15 minutes',${tx.json(asset)})`;
+        } else {
+          const rows = await tx`update fleet_devices set label=${label.trim()},phone=${p},wa=${w},lat0=${lat},lng0=${lng},radius=${radius},
+            asset=asset || ${tx.json(asset)}::jsonb where id=${deviceId} returning id`;
+          if (!rows.length) return false;
+        }
+        // Remove changed slots together so swapping IMEIs is atomic.
+        for (const {slot} of changes)
+          await tx`delete from fleet_imei where device_id=${deviceId} and slot=${slot}`;
+        for (const {slot,digits} of changes) {
+          if (digits) await tx`insert into fleet_imei(device_id,slot,fingerprint,suffix)
+            values(${deviceId},${slot},${fingerprint(digits)},${digits.slice(-4)})`;
+        }
+        const event = [action, changes.length ? "IMEI updated" : "", asset.recovery].filter(Boolean).join(" · ");
+        await tx`insert into fleet_audit(actor,action,target) values(${me.email},${event},${deviceId})`;
+        return true;
+      });
+      return saved ? reply(adding ? { invite } : {}) : fail("Device missing");
     }
     if (action === "delete") {
       await sql`delete from fleet_devices where id=${id}`;
@@ -328,7 +387,9 @@ export async function POST(req) {
   } catch (e) {
     return fail(
       e.code === "23505"
-        ? e.table_name === "fleet_users"
+        ? e.table_name === "fleet_imei" ? "IMEI already registered. Check both slots."
+        : e.constraint_name === "fleet_asset_tag" ? "Asset number already registered"
+        : e.table_name === "fleet_users"
           ? "That email already has an account"
           : "Device label already used for this account"
         : "Request failed. Check database and schema.",

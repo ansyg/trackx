@@ -12,3 +12,13 @@ create table if not exists fleet_hits(
  bucket text not null, window_start bigint not null, n int not null default 0,
  primary key(bucket, window_start)
 );
+alter table fleet_devices add column if not exists asset jsonb not null default '{}'::jsonb;
+create unique index if not exists fleet_asset_tag on fleet_devices(lower(asset->>'assetTag'))
+ where coalesce(asset->>'assetTag','') <> '';
+create table if not exists fleet_imei(
+ device_id uuid not null references fleet_devices(id) on delete cascade,
+ slot smallint not null check(slot in (1,2)),
+ fingerprint text not null unique,
+ suffix char(4) not null,
+ primary key(device_id,slot)
+);

@@ -183,3 +183,42 @@ sup { font-size: .45em; font-weight: 600; margin-left: 1px; vertical-align: supe
 .mailbox.ok { background: #e3f7ee; } .mailbox.bad { background: #fdf1dc; }
 .mailbox div { display: grid; font-size: 13px; } .mailbox small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .mailbox .btn { flex: none; }
+.asset-tools {display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.asset-tools details {flex:1;min-width:0}
+.asset-tools summary {cursor:pointer;color:#087765;font-size:13px;font-weight:700;padding:9px 0}
+.asset-tools form {display:flex;gap:4px}
+.asset-tools form input {min-width:0;padding:7px}
+.asset-tools .btn,.asset-tools select {width:auto}
+.asset-tools select,.field select {font:inherit;background:white;border:1px solid #d3dfde;border-radius:9px;padding:8px;color:var(--ink);font-size:13px}
+.asset-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+.erase-slot {display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:13px}
+.erase-slot input {width:auto}
+.asset-flag {color:#9d3a15;font-size:12px}
+.who small,.detail dd {overflow-wrap:anywhere}
+@media(max-width:480px){.asset-tools:has(details[open]){display:grid;grid-template-columns:1fr}}
+.brandpane {background:radial-gradient(ellipse at 75% 34%,#105351,transparent 62%),#092634;padding:clamp(24px,4vw,70px)}
+.brandmid {margin:30px 0}
+.brandmid h2 {font-size:clamp(36px,4vw,64px);letter-spacing:-.055em;margin:20px 0 14px}
+.brandmid p {max-width:420px;color:#c3dad8;font-size:17px;line-height:1.65}
+.route-art {width:100%;max-height:28vh;mask-image:linear-gradient(90deg,transparent,#000 8%,#000 90%,transparent)}
+.xmark,.brandmid h2 span {color:#69e9c5}
+.edition {border:1px solid #71c3ab66;border-radius:6px;font-size:10px;letter-spacing:.16em;padding:5px 9px;text-transform:uppercase;color:#adf1dd}
+.mobilebrand {margin-bottom:36px;font-weight:800;font-size:18px}
+.mobilebrand img {vertical-align:middle;margin-right:8px}
+.top {background:#0b2a39;color:white;padding:15px 20px}
+.top h1 {color:white;letter-spacing:-.04em;line-height:1.15}
+.top .eyebrow {color:#9ecdc6;letter-spacing:.2em}
+.top .iconbtn {background:#ffffff10;color:#d5eee9;border-color:#ffffff26}
+.top .iconbtn:hover,.top .iconbtn.on {background:#157763}
+.body {background:#f5f8fa;grid-template-columns:minmax(0,1fr)}
+.panel,.search,.card2 {background:white}
+.fleet-heading {display:flex;align-items:center;justify-content:space-between;gap:15px}
+.fleet-heading h2 {font-size:22px;letter-spacing:-.04em;margin:0}
+.operator {max-width:50%;font-size:12px;color:#45646f;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.map-frame {position:relative;min-height:0;min-width:0;isolation:isolate}
+.map-summary {position:absolute;bottom:29px;left:50%;transform:translateX(-50%);z-index:1000;color:white;background:#092634ee;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;padding:11px 17px;border-radius:24px;white-space:nowrap;box-shadow:0 5px 18px #0d303629;pointer-events:none}
+.map-summary span:last-child {color:#bdd6d7;font-weight:500}
+.device {border-top:4px solid #22ba95}
+.device .btn + .btn {margin-top:10px}
+@media(max-width:760px){.map-frame{grid-row:1}.map-summary{bottom:38px;font-size:11px;padding:8px 14px}main{grid-template-columns:minmax(0,1fr)}.body{padding:14px}.top{padding:12px 16px}}
+.tile-warning {position:absolute;top:16px;left:50%;transform:translateX(-50%);z-index:1000;padding:10px 14px;border-radius:10px;color:#743606;background:#fff4d9;font-size:13px;max-width:65%;pointer-events:none}

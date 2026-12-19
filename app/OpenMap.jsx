@@ -2,7 +2,8 @@ import { useRef, useEffect, useState } from "react";
 import { zone, livePoint, focusPoint } from "./zone.mjs";
 export default function OpenMap({ rows, selected, pick, colors, place }) {
   const ref = useRef(),
-    [ready, set] = useState();
+    [ready, set] = useState(),
+    [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
     let map,
       disposed = false;
@@ -13,7 +14,9 @@ export default function OpenMap({ rows, selected, pick, colors, place }) {
         maxZoom: 19,
         attribution:
           '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-      }).addTo(map);
+      }).on("tileerror", () => { if (!disposed) setUnavailable(true); })
+        .on("tileload", () => { if (!disposed) setUnavailable(false); })
+        .addTo(map);
       set({ map, L });
     });
     return () => {
@@ -68,5 +71,8 @@ export default function OpenMap({ rows, selected, pick, colors, place }) {
     if (focus) ready.map.setView([focus.lat, focus.lng], 16);
     else ready.map.setView([-6.3, 35], 6);
   }, [ready, selected, focus?.lat, focus?.lng]);
-  return <div ref={ref} className="map" />;
+  return <>
+    <div ref={ref} className="map" />
+    {unavailable && <div role="status" className="tile-warning">Map tiles unavailable. Check your connection.</div>}
+  </>;
 }

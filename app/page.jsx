@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
+import { fields, states, imei } from "../lib/assets.mjs";
 import OpenMap from "./OpenMap";
 import Script from "next/script";
 import { zone, livePoint, focusPoint } from "./zone.mjs";
@@ -114,7 +115,7 @@ function Reporter() {
         <div className={"pulse" + (on ? " live" : "")}>
           <Icon d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Zm0-9.2a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6Z" />
         </div>
-        <span className="eyebrow">TrackX™ · a BillSoft product</span>
+        <span className="eyebrow">TrackerX Enterprise · a BillSoft product</span>
         <h1>{on ? "Sharing your location" : "Share this location?"}</h1>
         <p className="lead">
           Your company manager can see this device’s latest coordinates,
@@ -276,7 +277,7 @@ function MailCheck() {
 }
 function Mark() {
   return (
-    <p className="tm">TrackX™ is a trademark of BillSoft. © {new Date().getFullYear()} BillSoft. All rights reserved.</p>
+    <p className="tm">TrackerX Enterprise by BillSoft. © {new Date().getFullYear()} BillSoft. All rights reserved.</p>
   );
 }
 function Auth({ onDone }) {
@@ -319,7 +320,7 @@ function Auth({ onDone }) {
   const titles = {
     signin: ["Welcome back", "Sign in to manage devices and permitted areas."],
     forgot: ["Forgot your password?", "Enter your email and we’ll send you a secure link to set a new one."],
-    sent: ["Check your inbox", "If that email belongs to a TrackX account, a reset link is on its way. It expires in 1 hour."],
+    sent: ["Check your inbox", "If that email belongs to a TrackerX Enterprise account, a reset link is on its way. It expires in 1 hour."],
     reset: ["Choose a password", "Use at least 10 characters. You’ll be signed in right after."],
   }[mode];
   const pw = (name, label, auto) => (
@@ -338,16 +339,22 @@ function Auth({ onDone }) {
       <section className="brandpane">
         <div className="gridbg" aria-hidden="true" />
         <div className="brandtop">
-          <div className="logo sm"><Icon d={I.pin} size={18} /></div>
-          <b>TrackX<sup>™</sup></b>
+          <img src="/icon.svg" width="42" height="42" alt="" />
+          <b>Tracker<span className="xmark">X</span></b><span className="edition">Enterprise</span>
         </div>
         <div className="brandmid">
-          <h2>Know where your team is working — with their consent.</h2>
-          <ul>
-            <li><Icon d={I.target} size={18} /> Permitted zones with live inside / outside status</li>
-            <li><Icon d={I.shield} size={18} /> Opt-in sharing: devices pair with a private one-use link</li>
-            <li><Icon d={I.power} size={18} /> Activate or deactivate any device instantly</li>
-          </ul>
+          <svg className="route-art" viewBox="0 0 520 205" aria-hidden="true">
+            <g fill="none" stroke="#6ce3ca" strokeOpacity=".24">
+              {Array.from({ length: 24 }, (_, i) => <path key={i} transform={`translate(${i*4} ${i*7})`} d="M-160 40 C30 75 30 -115 130 -36 S194 118 286 37 S392 -26 510 22"/> )}
+            </g>
+            <path d="M55 145 C158 142 110 65 219 108 S333 19 423 52" fill="none" stroke="#87ffdc" strokeWidth="3" strokeDasharray="4 7" strokeLinecap="round"/>
+            {[[55,145],[219,108],[423,52]].map(([x,y]) => <g key={x} transform={`translate(${x} ${y})`}>
+              <circle r="28" fill="#57e5bd" fillOpacity=".14" stroke="#57e5bd" strokeOpacity=".4"/>
+              <circle r="11" fill="#59edc3" stroke="#123847" strokeWidth="4"/><circle r="4" fill="white"/>
+            </g>)}
+          </svg>
+          <h2>Your fleet, <span>in view.</span></h2>
+          <p>Find a company device, check its assigned zone and see when it last shared its location.</p>
         </div>
         <div className="brandfoot">
           <span>A product of <b>BillSoft</b></span>
@@ -356,7 +363,7 @@ function Auth({ onDone }) {
       </section>
       <section className="formpane">
         <div className="formbox">
-          <div className="logo mobileonly"><Icon d={I.pin} size={22} /></div>
+          <div className="mobileonly mobilebrand"><img src="/icon.svg" alt="" width="44" height="44"/> TrackerX Enterprise</div>
           {mode === "sent" ? (
             <>
               <div className="okring"><Icon d={I.mail} size={26} /></div>
@@ -396,7 +403,49 @@ function Auth({ onDone }) {
     </div>
   );
 }
+function AssetFields({device}) {
+  return <fieldset>
+    <legend>Asset & assignment</legend>
+    <div className="row2 asset-grid">
+      {Object.entries(fields).map(([name,title]) => (
+        <label key={name} className="field"><span>{title}</span>
+          <input name={name} maxLength={100} defaultValue={device?.asset?.[name] || ""} />
+        </label>
+      ))}
+    </div>
+    <label className="field"><span>Recovery status</span>
+      <select name="recovery" defaultValue={device?.asset?.recovery || "Normal"}>
+        {states.map(state => <option key={state}>{state}</option>)}
+      </select>
+    </label>
+    <p className="hint">Optional · IMEI identifies a registered phone. Location still requires sharing on the paired device.</p>
+    {[1,2].map(slot => {
+      const suffix = device?.["suffix" + slot];
+      return <div key={slot}>
+        <label className="field"><span>IMEI {slot} {suffix && <i>· •••• {suffix}</i>}</span>
+          <input name={"imei"+slot} autoComplete="off" inputMode="numeric" maxLength={22}
+            placeholder={suffix ? "Leave blank to keep" : "15 digits"}
+            onInput={e => e.target.setCustomValidity(!e.target.value || imei(e.target.value) ? "" : "Check the 15 digits and checksum")} />
+        </label>
+        {suffix && <label className="erase-slot"><input type="checkbox" name={"clear"+slot} /> Remove IMEI {slot}</label>}
+      </div>
+    })}
+  </fieldset>;
+}
 export default function Home() {
+  const [match,setMatch] = useState(""), [recovery,setRecovery] = useState("All");
+  async function findIMEI(e) {
+    e.preventDefault();
+    const input = e.currentTarget.elements.lookup;
+    const digits = imei(input.value);
+    if (!digits) { input.setCustomValidity("Enter a valid 15-digit IMEI"); input.reportValidity(); return; }
+    try {
+      const result = await api("lookup","x",{imei:digits});
+      input.value = "";
+      choose("All"); search(""); setRecovery("All");
+      setMatch(result.id || "missing"); pick(result.id || "");
+    } catch (err) { notify(err.message); }
+  }
   const [editing, edit] = useState(null),
     [filter, choose] = useState("All"),
     [copied, copy] = useState(false),
@@ -489,7 +538,7 @@ export default function Home() {
       } else notify("Changes saved");
       show(false);
       edit(null);
-      search("");
+      search(""); setMatch(""); setRecovery("All");
       choose("All");
       save(await api("list", key));
       warn("");
@@ -506,7 +555,9 @@ export default function Home() {
   const filtered = rows.filter(
     (d) =>
       (filter === "All" || filter === zone(d)) &&
-      [d.label, d.phone, d.wa].some((s) =>
+      (!match || d.id === match) &&
+      (recovery === "All" || (d.asset?.recovery || "Normal") === recovery) &&
+      [d.label, d.phone, d.wa, d.suffix1, d.suffix2, ...Object.values(d.asset || {})].filter(Boolean).some((s) =>
         s.toLowerCase().replaceAll(" ", "").includes(q.toLowerCase().replaceAll(" ", "")),
       ),
   );
@@ -531,10 +582,10 @@ export default function Home() {
       <aside>
         <header className="top">
           <div className="brand">
-            <div className="logo sm"><Icon d={I.pin} size={18} /></div>
+            <img src="/icon.svg" width="42" height="42" alt="" />
             <div>
-              <h1>TrackX<sup>™</sup></h1>
-              <span className="eyebrow">a BillSoft product</span>
+              <h1>Tracker<span className="xmark">X</span></h1>
+              <span className="eyebrow">Enterprise</span>
             </div>
           </div>
           <div className="topactions">
@@ -551,7 +602,8 @@ export default function Home() {
           </div>
         </header>
         <div className="body">
-          <div className="whoami">Signed in as <b>{me?.name || me?.email}</b><span>{me?.email}</span></div>
+          <div className="fleet-heading"><div><span className="eyebrow">Overview</span><h2>Device fleet</h2></div>
+          <span className="operator" title={me?.email}>{me?.name || me?.email}</span></div>
           {team && (
             <section className="panel">
               <div className="panelhead">
@@ -645,12 +697,13 @@ export default function Home() {
               <div className="panelhead"><b>{editing ? "Edit device" : "New device"}</b></div>
               <fieldset>
                 <legend>Device</legend>
-                <label className="field"><span>Name</span><input name="label" required maxLength={60} placeholder="e.g. Nipher Hardware" defaultValue={editing?.label} /></label>
+                <label className="field"><span>Name</span><input name="label" required maxLength={60} placeholder="e.g. Sales phone" defaultValue={editing?.label} /></label>
                 <div className="row2">
                   <label className="field"><span>Phone</span><input name="number" required placeholder="+255 7XX XXX XXX" defaultValue={editing?.phone} /></label>
                   <label className="field"><span>WhatsApp <i>(optional)</i></span><input name="whatsapp" placeholder="Same as phone" defaultValue={editing?.wa} /></label>
                 </div>
               </fieldset>
+              <AssetFields device={editing} />
               <fieldset>
                 <legend>Allowed zone</legend>
                 <p className="hint">Click anywhere on the map to fill the centre, or use your current position.</p>
@@ -669,8 +722,25 @@ export default function Home() {
           )}
           <label className="search">
             <Icon d={I.search} />
-            <input placeholder="Search name or number" value={q} onChange={(e) => search(e.target.value)} />
+            <input placeholder="Asset, person, serial, phone or IMEI ending" value={q} onChange={(e) => {setMatch(""); search(e.target.value)}} />
           </label>
+          <div className="asset-tools">
+            <details>
+              <summary>Find by IMEI</summary>
+              <form onSubmit={findIMEI}>
+                <input required autoComplete="off" aria-label="Full IMEI" name="lookup" inputMode="numeric" maxLength={22}
+                  onInput={e=>e.target.setCustomValidity("")} placeholder="15 digits" />
+                <button className="btn sm">Find</button>
+              </form>
+            </details>
+            <select aria-label="Recovery filter" value={recovery} onChange={e=>setRecovery(e.target.value)}>
+              <option value="All">All assets</option>
+              {states.map(state => <option key={state}>{state}</option>)}
+            </select>
+          </div>
+          {match && <button className="btn ghost sm" onClick={()=>{setMatch("");pick("")}}>
+            {match === "missing" ? "IMEI not registered" : "Exact IMEI result"} · Clear
+          </button>}
           <div className="chips" role="tablist" aria-label="Filter by status">
             {STATUSES.map((v) => (
               <button key={v} className={"chip" + (filter === v ? " on" : "")} onClick={() => choose(v)}>{v} <em>{count(v)}</em></button>
@@ -694,6 +764,8 @@ export default function Home() {
                       <span className={"dot " + (tone[z] || "idle")} />
                       <span className="who">
                         <b>{d.label}</b>
+                        {d.asset?.assetTag && <small>{d.asset.assetTag}</small>}
+                        {d.asset?.recovery && d.asset.recovery !== "Normal" && <strong className="asset-flag">{d.asset.recovery}</strong>}
                         <small>{d.seen ? (z === "Stale" ? "Last known · " : "Updated ") + ago(d.seen) : "No location reported"}</small>
                       </span>
                       <span className={"badge " + (tone[z] || "idle")}>{z}</span>
@@ -706,6 +778,10 @@ export default function Home() {
                     <div className="detail">
                       {!livePoint(d) && d.active && <p role="status">{d.paired ? "No current location. Open /?device in the paired browser, allow location and start sharing." : "Open the invitation on the device to start sharing. The saved zone is only a boundary."}</p>}
                       <dl>
+                        {Object.entries(fields).map(([name,title]) => d.asset?.[name] &&
+                          <div key={name}><dt>{title}</dt><dd>{d.asset[name]}</dd></div>)}
+                        {[1,2].map(slot => d["suffix"+slot] && <div key={slot}><dt>IMEI {slot}</dt><dd>•••• {d["suffix"+slot]}</dd></div>)}
+                        <div><dt>Recovery</dt><dd>{d.asset?.recovery || "Normal"}</dd></div>
                         <div><dt>Phone</dt><dd>{d.phone}</dd></div>
                         <div><dt>WhatsApp</dt><dd>{d.wa}</dd></div>
                         <div><dt>Zone</dt><dd>{d.radius} m</dd></div>
@@ -755,7 +831,10 @@ export default function Home() {
           <Mark />
         </div>
       </aside>
-      <Atlas place={place} rows={filtered} selected={selected} pick={pick} />
+      <div className="map-frame">
+        <Atlas place={place} rows={filtered} selected={selected} pick={pick} />
+        <div className="map-summary"><span className="dot ok"/>{filtered.filter(d=>livePoint(d)).length} reporting <span>of {filtered.length} shown</span></div>
+      </div>
       {toast && <div className="toast" role="status">{toast}</div>}
     </main>
   );
