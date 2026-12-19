@@ -22,7 +22,45 @@ function phone(s) {
     ? n.number
     : null;
 }
+const RETENTION_HOURS = Number(process.env.FIX_RETENTION_HOURS) || 24;
+const LIMITS = { admin: [120, 60], device: [30, 60], bad: [10, 60] };
+const DDL = `create table if not exists fleet_devices(
+ id uuid primary key, label text not null, phone text not null, wa text not null,
+ lat0 float8 not null, lng0 float8 not null, radius int not null,
+ secret text unique not null, paired boolean default false, expires timestamptz,
+ lat float8, lng float8, accuracy float8, seen timestamptz,
+ unique(wa,label)
+);
+create table if not exists fleet_audit(
+ at timestamptz default now(), actor text not null, action text not null, target text
+);
+create table if not exists fleet_hits(
+ bucket text not null, window_start bigint not null, n int not null default 0,
+ primary key(bucket, window_start)
+);`;
 let sql, initialized;
+function ensure() {
+  initialized ??= sql.unsafe(DDL).execute().catch((e) => {
+    initialized = null;
+    throw e;
+  });
+  return initialized;
+}
+async function limited(bucket, kind) {
+  const [max, secs] = LIMITS[kind];
+  const win = Math.floor(Date.now() / 1000 / secs);
+  const [r] = await sql`insert into fleet_hits(bucket,window_start,n) values(${bucket},${win},1)
+    on conflict(bucket,window_start) do update set n=fleet_hits.n+1 returning n`;
+  return r.n > max;
+}
+const audit = (action, target) =>
+  sql`insert into fleet_audit(actor,action,target) values('manager',${action},${target ?? null})`;
+// Retention: clear stale fixes and old rate-limit/audit rows.
+async function purge() {
+  await sql`update fleet_devices set lat=null,lng=null,accuracy=null,seen=null where seen < now() - make_interval(hours => ${RETENTION_HOURS})`;
+  await sql`delete from fleet_hits where window_start < ${Math.floor(Date.now() / 1000 / 60) - 60}`;
+  await sql`delete from fleet_audit where at < now() - interval '90 days'`;
+}
 const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
 
 export async function POST(req) {
@@ -45,38 +83,29 @@ export async function POST(req) {
       return fail("Configure DATABASE_URL and ADMIN_KEY", 503);
     if (typeof key !== "string" || !key) return fail("Access denied", 403);
     const device = ["pair", "report", "stop"].includes(action);
-    if (
-      !device &&
-      !timingSafeEqual(Buffer.from(hash(key)), Buffer.from(hash(admin)))
-    )
+    const ip = (req.headers.get("x-forwarded-for") || "local").split(",")[0].trim();
+    sql ??= postgres(url, { max: 2, prepare: false, idle_timeout: 15 });
+    await ensure();
+    const isAdmin =
+      typeof key === "string" &&
+      timingSafeEqual(Buffer.from(hash(key)), Buffer.from(hash(admin)));
+    if (!device && !isAdmin) {
+      if (await limited("bad:" + hash(ip), "bad"))
+        return fail("Too many attempts. Try again shortly.", 429);
       return fail("Access denied", 403);
-    sql ??= postgres(url, {
-      max: 2,
-      prepare: false,
-      idle_timeout: 15,
-    });
-    if (!device && !initialized) {
-      initialized = sql`create table if not exists fleet_devices(
- id uuid primary key, label text not null, phone text not null, wa text not null,
- lat0 float8 not null, lng0 float8 not null, radius int not null,
- secret text unique not null, paired boolean default false, expires timestamptz,
- lat float8, lng float8, accuracy float8, seen timestamptz,
- unique(wa,label)
-);
-`
-        .execute()
-        .catch((e) => {
-          initialized = null;
-          throw e;
-        });
     }
-    if (initialized) await initialized;
+    if (await limited((device ? "dev:" + hash(key) : "adm:" + hash(ip)), device ? "device" : "admin"))
+      return fail("Too many requests", 429);
+    if (!device) await purge();
     if (action === "renew") {
       const invite = token();
       const rows =
         await sql`update fleet_devices set secret=${hash(invite)}, paired=false, expires=now()+interval '15 minutes',lat=null,lng=null,accuracy=null,seen=null where id=${id} returning id`;
+      if (rows.length) await audit("renew", id);
       return rows.length ? reply({ invite }) : fail("Device missing");
     }
+    if (action === "audit")
+      return reply(await sql`select at,action,target from fleet_audit order by at desc limit 100`);
     if (action === "list")
       return reply(
         await sql`select id,label,phone,wa,lat0,lng0,radius,paired,lat,lng,accuracy,seen from fleet_devices order by label`,
@@ -98,14 +127,17 @@ export async function POST(req) {
       if (action === "edit") {
         const rows =
           await sql`update fleet_devices set label=${label.trim()}, phone=${p},wa=${w},lat0=${lat},lng0=${lng},radius=${radius} where id=${id} returning id`;
+        if (rows.length) await audit("edit", id);
         return rows.length ? reply({}) : fail("Device missing");
       }
       const invite = token();
       await sql`insert into fleet_devices(id,label,phone,wa,lat0,lng0,radius,secret,expires) values(${randomUUID()},${label.trim()},${p},${w},${lat},${lng},${radius},${hash(invite)},now()+interval '15 minutes')`;
+      await audit("add", label.trim());
       return reply({ invite });
     }
     if (action === "delete") {
       await sql`delete from fleet_devices where id=${id}`;
+      await audit("delete", id);
       return reply({});
     }
     const digest = hash(key);
