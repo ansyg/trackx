@@ -1,6 +1,6 @@
 import { useRef, useEffect, useState } from "react";
 import { zone, livePoint, reportedPoint, mapPoints, distanceText } from "./zone.mjs";
-export default function OpenMap({ rows, selected, pick, colors, place, view }) {
+export default function OpenMap({ rows, selected, pick, colors, place, view, mine }) {
   const ref = useRef(),
     [ready, set] = useState(),
     [unavailable, setUnavailable] = useState(false);
@@ -72,7 +72,15 @@ export default function OpenMap({ rows, selected, pick, colors, place, view }) {
       group.remove();
     };
   }, [ready, rows, selected, place, pick, colors]);
-  const boundsKey = JSON.stringify(mapPoints(rows, selected, view.mode));
+  useEffect(() => {
+    if (!ready || !mine) return;
+    const {map,L} = ready, center = [mine.lat,mine.lng];
+    const ring = L.circle(center,{radius:mine.accuracy,color:"#7c3aed",weight:1,fillOpacity:.12,interactive:false}).addTo(map);
+    const dot = L.circleMarker(center,{className:"my-marker",radius:10,color:"white",fillColor:"#7c3aed",fillOpacity:1,bubblingMouseEvents:false})
+      .bindTooltip("My location").addTo(map);
+    return () => {ring.remove();dot.remove()};
+  },[ready,mine]);
+  const boundsKey = JSON.stringify(mapPoints(rows, selected, view.mode, mine));
   useEffect(() => {
     if (!ready) return;
     const points = JSON.parse(boundsKey).map(p => [p.lat,p.lng]);

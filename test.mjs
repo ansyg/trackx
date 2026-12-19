@@ -151,3 +151,11 @@ test("registered pin, live comparison and last known report remain distinct", ()
   assert.deepEqual(mapPoints([row],"trip","both"),[saved]);
   assert.equal(distanceText(row),"No report");
 });
+
+test("manager preview never replaces the registered or reporting device", () => {
+  const row = {...d,id:"a",lat0:-6.82,lng0:39.27,lat:-6.17,lng:35.74};
+  const mine={lat:-3.37,lng:36.68,accuracy:8};
+  assert.deepEqual(mapPoints([row],"a","mine",mine),[{lat:-3.37,lng:36.68}]);
+  assert.deepEqual(mapPoints([row],"a","both",mine),[{lat:-6.82,lng:39.27},{lat:-6.17,lng:35.74}]);
+  assert.deepEqual(mapPoints([row],"a","mine",null),mapPoints([row],"a","both"));
+});

@@ -233,3 +233,8 @@ sup { font-size: .45em; font-weight: 600; margin-left: 1px; vertical-align: supe
 .map-switch button{font:inherit;cursor:pointer;font-size:12px;font-weight:700;padding:9px;border:none;background:white;color:#153443;border-radius:8px}
 .map-switch button[aria-pressed=true]{background:#123c4d;color:white}
 @media(max-width:480px){.map-switch button{font-size:11px;padding:7px}}
+.my-position {background:white;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:12px;color:#405966}
+.my-position [role=status] {margin-top:6px}
+.my-position b,.my-position .btn {color:#6836be}
+.my-position .linkbtn {display:inline-block;width:auto;margin:6px 14px 0 0;font-size:12px}
+.my-position a {display:inline-block;margin-top:6px;color:#087765;font-weight:700}

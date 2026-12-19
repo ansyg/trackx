@@ -4,7 +4,32 @@ import { fields, states, imei } from "../lib/assets.mjs";
 import OpenMap from "./OpenMap";
 import Script from "next/script";
 import { zone, livePoint, reportedPoint, mapPoints, distanceText } from "./zone.mjs";
-async function api(action, key, data = {}, signal) {
+function locate() {
+  if (!window.isSecureContext) return Promise.reject(new Error("Open TrackerX over HTTPS to use location."));
+  if (!navigator.geolocation) return Promise.reject(new Error("Open this page in a browser with location support."));
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, e => {
+      const message = {
+        1: "Location blocked. Allow location for this site in browser settings and enable location services on the device.",
+        2: "Position unavailable. Check location services and try again near a window or outdoors.",
+        3: "Location timed out. Check your signal and try again."
+      }[e.code] || "Location unavailable. Try again.";
+      reject(Object.assign(new Error(message), {code:e.code}));
+    }, {enableHighAccuracy:true, timeout:20000, maximumAge:0});
+  });
+}
+
+async function api(action, key, data = {}, timeout = 15000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    return await request(action, key, data, controller.signal);
+  } catch (e) {
+    if (e.name === "AbortError") throw Error("Server timed out. Check your connection.");
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+async function request(action, key, data, signal) {
   const r = await fetch("/api", {
     method: "POST", signal,
     headers: { "Content-Type": "application/json" },
@@ -17,6 +42,7 @@ async function api(action, key, data = {}, signal) {
 function Reporter() {
   const [msg, set] = useState("Location sharing is off"),
     [on, toggle] = useState(false);
+  const [confirmed, confirmReport] = useState(false);
   const running = useRef(false);
   const wake = useRef(null);
   useEffect(() => {
@@ -42,31 +68,30 @@ function Reporter() {
         localStorage.device = result.credential;
         history.replaceState(null, "", "/?device");
       }
-      if (!localStorage.device) throw Error("Request a new invitation");
+      if (!localStorage.device) throw Error("This browser is not paired. Open the private invitation here first.");
+      const credential = localStorage.device;
+      confirmReport(false);
       toggle(true);
       set("Waiting for location permission…");
       while (running.current === session) {
         try {
           if (!navigator.onLine) throw Error("Offline · no report sent");
-          const pos = await new Promise((ok, no) =>
-            navigator.geolocation.getCurrentPosition(ok, no, {
-              enableHighAccuracy: true,
-              timeout: 15000,
-              maximumAge: 0,
-            }),
-          );
+          set("Getting a fresh location…");
+          const pos = await locate();
           if (running.current !== session) break;
           const { latitude: lat, longitude: lng, accuracy } = pos.coords;
-          await api("report", localStorage.device, {
+          set("Location found · sending to TrackerX…");
+          await api("report", credential, {
             lat,
             lng,
             accuracy,
             time: pos.timestamp,
-          }, AbortSignal.timeout(12000));
-          if (!running.current) {
-            await api("stop", localStorage.device);
+          }, 12000);
+          if (running.current !== session) {
+            if (!running.current) await api("stop", credential);
             break;
           }
+          confirmReport(true);
           set(
             lat.toFixed(5) + ", " + lng.toFixed(5) + " · Shared at " +
               new Date().toLocaleTimeString() +
@@ -76,6 +101,7 @@ function Reporter() {
           );
         } catch (e) {
           if (running.current === session) {
+            confirmReport(false);
             if (e.code === 1 || e.message.startsWith("Device revoked")) {
               running.current = false;
               toggle(false);
@@ -101,6 +127,7 @@ function Reporter() {
   async function stop() {
     running.current = false;
     wake.current?.();
+    confirmReport(false);
     set("Sharing stopped");
     try {
       await api("stop", localStorage.device);
@@ -112,18 +139,18 @@ function Reporter() {
   return (
     <div className="center">
       <article className="card device">
-        <div className={"pulse" + (on ? " live" : "")}>
+        <div className={"pulse" + (on && confirmed ? " live" : "")}>
           <Icon d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Zm0-9.2a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6Z" />
         </div>
         <span className="eyebrow">TrackerX Enterprise · a BillSoft product</span>
-        <h1>{on ? "Sharing your location" : "Share this location?"}</h1>
+        <h1>{on ? (confirmed ? "Sharing your location" : "Waiting for a report") : "Share this location?"}</h1>
         <p className="lead">
           Your company manager can see this device’s latest coordinates,
           accuracy and time. The latest fix stays until replaced, cleared by
           Stop, or removed by the manager. Keep this page open during your
           shift.
         </p>
-        <div className={"status" + (on ? " on" : "")} role="status">
+        <div className={"status" + (on && confirmed ? " on" : "")} role="status">
           {msg}
         </div>
         {on && <button className="btn" onClick={() => wake.current?.()}>Refresh location now</button>}
@@ -170,7 +197,7 @@ const I = {
   check: "M20 6 9 17l-5-5",
   team: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
 };
-function Atlas({ rows, selected, pick, place, view }) {
+function Atlas({ rows, selected, pick, place, view, mine }) {
   const ref = useRef(),
     [map, init] = useState(null);
   const key = process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY;
@@ -236,7 +263,16 @@ function Atlas({ rows, selected, pick, place, view }) {
     }
     return () => objects.forEach((o) => o.setMap(null));
   }, [map, rows, selected]);
-  const boundsKey = JSON.stringify(mapPoints(rows, selected, view.mode));
+  useEffect(() => {
+    if (!map || !mine) return;
+    const position = {lat:mine.lat,lng:mine.lng};
+    const marker = new google.maps.Marker({map,position,title:"My location",zIndex:10000,
+      icon:{path:google.maps.SymbolPath.CIRCLE,scale:11,fillColor:"#7c3aed",fillOpacity:1,strokeColor:"white",strokeWeight:3}});
+    const circle = new google.maps.Circle({map,center:position,radius:mine.accuracy,
+      strokeColor:"#7c3aed",fillColor:"#7c3aed",strokeWeight:1,fillOpacity:.12,clickable:false});
+    return () => { marker.setMap(null); circle.setMap(null); };
+  }, [map,mine]);
+  const boundsKey = JSON.stringify(mapPoints(rows, selected, view.mode, mine));
   useEffect(() => {
     if (!map) return;
     const points = JSON.parse(boundsKey);
@@ -255,7 +291,7 @@ function Atlas({ rows, selected, pick, place, view }) {
     );
     return () => sub.remove();
   }, [map, place]);
-  if (!key) return <OpenMap {...{ rows, selected, pick, place, colors, view }} />;
+  if (!key) return <OpenMap {...{ rows, selected, pick, place, colors, view, mine }} />;
   return (
     <>
       <Script
@@ -466,6 +502,43 @@ export default function Home() {
       setMatch(result.id || "missing"); pick(result.id || "");
     } catch (err) { notify(err.message); }
   }
+  const [mine, setMine] = useState(null);
+  const [locating, setLocating] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [pairedHere, setPairedHere] = useState(false);
+  useEffect(() => {
+    function check() {
+      try { setPairedHere(Boolean(localStorage.device)); } catch { setPairedHere(false); }
+    }
+    check();
+    window.addEventListener("storage", check);
+    return () => window.removeEventListener("storage", check);
+  }, []);
+  useEffect(() => {
+    if (!mine) return;
+    const expire = () => {
+      if (Date.now() - mine.time >= 90000) {
+        setMine(null);
+        setNotice("Your location expired. Select Show my location for a new reading.");
+      }
+    };
+    const timer = setTimeout(expire, Math.max(0, mine.time + 90001 - Date.now()));
+    document.addEventListener("visibilitychange",expire);
+    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange",expire); };
+  }, [mine]);
+  async function findMe() {
+    setLocating(true);
+    setNotice("");
+    try {
+      const {coords, timestamp} = await locate();
+      if (Math.abs(Date.now()-timestamp) > 60000) throw Error("The browser returned an old position. Check your device clock and try again.");
+      setMine({lat:coords.latitude,lng:coords.longitude,accuracy:coords.accuracy,time:timestamp});
+      setView({mode:"mine"});
+    } catch(e) {
+      setMine(null);
+      setNotice(e.message);
+    } finally { setLocating(false); }
+  }
   const [editing, edit] = useState(null),
     [filter, choose] = useState("All"),
     [copied, copy] = useState(false),
@@ -523,7 +596,7 @@ export default function Home() {
     let request = 0;
     const refresh = () => {
       const seq = ++request;
-      api("list", key, {}, AbortSignal.timeout(9000))
+      api("list", key, {}, 9000)
           .then((r) => {
             if (alive && seq === request) {
               save(r);
@@ -562,6 +635,7 @@ export default function Home() {
       });
       copy(false);
       if (result.invite) {
+        pick("");
         link(location.origin + "/?device#" + result.invite);
         setInviteTo(f.whatsapp || f.number);
       } else notify("Changes saved");
@@ -696,6 +770,21 @@ export default function Home() {
               </button>
             ))}
           </div>
+          <section className="my-position">
+            <button className="btn ghost sm" disabled={locating} onClick={findMe}>
+              <Icon d={I.target} size={17}/>{locating ? "Locating…" : mine ? "Refresh my location" : "Show my location"}
+            </button>
+            <div role="status">
+              {notice || (mine ? <>
+                <b>My location · ±{Math.round(mine.accuracy)} m</b>
+                <div>{mine.lat.toFixed(5)}, {mine.lng.toFixed(5)} · {new Date(mine.time).toLocaleTimeString()}</div>
+                {chosen && <div>{distanceText({...chosen,...mine,seen:new Date(mine.time).toISOString()})} from the selected saved pin</div>}
+                <button className="linkbtn" onClick={()=>setView({mode:"mine"})}>Centre on me</button>
+                <button className="linkbtn" onClick={()=>{setMine(null);setView({mode:"both"})}}>Hide</button>
+              </> : "Check this browser’s position without updating a fleet device.")}
+            </div>
+            {pairedHere && <a href="/?device" target="_blank" rel="noreferrer">Open location sharing for this paired browser ↗</a>}
+          </section>
           <button className="btn" onClick={() => { edit(null); show(!add); link(""); }}>
             <Icon d={add ? I.close : I.plus} /> {add ? "Cancel" : "Register device"}
           </button>
@@ -707,6 +796,7 @@ export default function Home() {
                 <button className="iconbtn sm" aria-label="Dismiss" onClick={() => link("")}><Icon d={I.close} size={16} /></button>
               </div>
               <p>Private and single-use · expires in 15 minutes. Send it only to the intended person.</p>
+              <a href={invite} target="_blank" rel="noreferrer" className="btn ghost sm">Pair this browser ↗</a>
               <input readOnly value={invite} onFocus={(e) => e.target.select()} />
               <div className="row2">
                 <button className="btn" onClick={async () => {
@@ -742,7 +832,7 @@ export default function Home() {
                   <label className="field"><span>Longitude</span><input name="lng" type="number" step="any" required placeholder="39.2803" defaultValue={editing?.lng0} /></label>
                 </div>
                 <button type="button" className="btn ghost" onClick={() =>
-                  navigator.geolocation?.getCurrentPosition((p) => place(p.coords.latitude, p.coords.longitude), () => warn("Location permission denied"))}>
+                  locate().then(p => place(p.coords.latitude, p.coords.longitude)).catch(e => warn(e.message))}>
                   <Icon d={I.target} /> Use my current location
                 </button>
                 <label className="field"><span>Radius <i>(metres, 10–500000)</i></span><input name="radius" type="number" step={1} required defaultValue={editing?.radius ?? 200} /></label>
@@ -869,7 +959,7 @@ export default function Home() {
         </div>
       </aside>
       <div className="map-frame">
-        <Atlas place={place} rows={filtered} selected={selected} pick={pickPin} view={view} />
+        <Atlas mine={mine} place={place} rows={filtered} selected={selected} pick={pickPin} view={view} />
         {chosen && <div className="map-switch">
           <button onClick={()=>setView({mode:"saved"})} aria-pressed={view.mode==="saved"}>Saved pin</button>
           {reportedPoint(chosen) && <>

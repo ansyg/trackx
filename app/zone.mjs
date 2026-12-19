@@ -46,7 +46,8 @@ export function distanceText(d) {
   return metres < 1000 ? Math.round(metres) + " m" : (metres/1000).toFixed(2) + " km";
 }
 
-export function mapPoints(rows, selected, mode) {
+export function mapPoints(rows, selected, mode, mine) {
+  if (mode === "mine" && mine) return [{ lat: mine.lat, lng: mine.lng }];
   const row = rows.find(d => d.id === selected);
   return (row ? [row] : rows).flatMap(d => {
     const saved = { lat: d.lat0, lng: d.lng0 };

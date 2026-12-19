@@ -1,5 +1,6 @@
 # BillSoft TrackerX Enterprise
 Single-company pilot. Next.js App Router, PostgreSQL, Google Maps JavaScript API.
+See the [IMEI and location guide](docs/IMEI.md) for enrollment, recovery, troubleshooting and API details.
 
 ## Setup
 1. Use Node 24 and npm ci. Connect a dedicated private PostgreSQL database using DATABASE_URL or POSTGRES_URL. The first manager sign-in creates fleet_devices automatically. The database role needs CREATE permission on the current schema and access to this table. Use schema.sql for manual provisioning. Use a TLS-enabled pooled URL.
@@ -21,3 +22,9 @@ Register or edit a device to add an optional unique asset number, hardware detai
 The API validates the check digit and stores a keyed fingerprint plus the last four digits. Validation cannot prove ownership or verify that the paired browser is on the declared hardware. A full lookup is limited to signed-in managers and logged without the full identifier. Changing AUTH_SECRET invalidates existing IMEI lookups and requires re-entry of identifiers. Preserve the secret across deployments. No new environment variables are required. Existing devices are retained when the API applies the additive schema on startup.
 
 Lost, Stolen and Recovered are internal inventory labels. They do not lock the handset, change location sharing or notify carriers. Only recent reports count as live. Older reports are labelled last known. Search and location access are shared among managers of this single-company deployment.
+
+## Check location on the manager's browser
+
+Choose **Show my location** and grant location access. The purple marker is a one-time reading from this browser. The preview expires after 90 seconds. Use Refresh my location to get a new reading or Hide to clear it. The preview does not update any device or zone. Map providers receive requests for the displayed area.
+
+For ongoing device reports, open the private invitation on the phone that should report. Use Pair this browser only when that phone is the device you just registered. In a previously paired browser open /?device and press Allow and start sharing. Keep the page visible and verify that Shared at appears. Check that the browser and site have location permission. If the dashboard shows a stale report, check the reporting phone's connection and refresh its location.
