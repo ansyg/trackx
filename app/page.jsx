@@ -254,7 +254,21 @@ export default function Home() {
     [add, show] = useState(false),
     [invite, link] = useState(""),
     [selected, pick] = useState("");
-  useEffect(() => mode(location.search === "?device"), []);
+  const [checking, setChecking] = useState(true);
+  useEffect(() => {
+    const dev = location.search === "?device";
+    mode(dev);
+    if (dev) return setChecking(false);
+    api("session", "x")
+      .then(async (r) => {
+        if (r.ok) {
+          save(await api("list", "x"));
+          login("x");
+        }
+      })
+      .catch(() => {})
+      .finally(() => setChecking(false));
+  }, []);
   useEffect(() => {
     if (!key) return;
     let alive = true;
@@ -283,6 +297,7 @@ export default function Home() {
       password = key || f.password;
     setBusy(true);
     try {
+      if (!key) await api("login", password);
       if (key) {
         const result = await api(editing ? "edit" : "add", key, {
           id: editing?.id,
@@ -302,8 +317,8 @@ export default function Home() {
         search("");
         choose("All");
       }
-      save(await api("list", password));
-      login(password);
+      save(await api("list", key || "x"));
+      login("x");
       warn("");
     } catch (e) {
       warn(e.message);
@@ -312,6 +327,7 @@ export default function Home() {
     }
   }
   if (device) return <Reporter />;
+  if (checking) return <div className="center" />;
   if (!key)
     return (
       <div className="center">
@@ -324,6 +340,7 @@ export default function Home() {
             shared locations.
           </p>
           <form onSubmit={submit} className="stack">
+            <p className="hint">Enter it once. This browser stays signed in for 30 days.</p>
             <label className="field">
               <span>Manager access key</span>
               <div className="withbtn">
@@ -385,7 +402,7 @@ export default function Home() {
               <span className="eyebrow">BillSoft · Device Operations</span>
             </div>
           </div>
-          <button className="iconbtn" title="Sign out" aria-label="Sign out" onClick={() => location.reload()}>
+          <button className="iconbtn" title="Sign out" aria-label="Sign out" onClick={() => api("logout", "x").finally(() => location.reload())}>
             <Icon d={I.out} />
           </button>
         </header>

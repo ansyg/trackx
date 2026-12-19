@@ -4,12 +4,23 @@ import {
   randomBytes,
   createHash,
   timingSafeEqual,
+  createHmac,
 } from "node:crypto";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
 const token = () => randomBytes(32).toString("hex");
-const reply = (data, status = 200) =>
-  Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+const reply = (data, status = 200, headers = {}) =>
+  Response.json(data, { status, headers: { "Cache-Control": "no-store", ...headers } });
+const same = (a, b) => {
+  const x = Buffer.from(hash(a)), y = Buffer.from(hash(b));
+  return timingSafeEqual(x, y);
+};
+const session = (admin) => createHmac("sha256", admin).update("trackx-session").digest("hex");
+const cookieOf = (req, name) =>
+  (req.headers.get("cookie") || "").split(/;\s*/).map((c) => c.split("=")).find(([k]) => k === name)?.[1];
+const COOKIE = "tx";
+const setCookie = (v, age) =>
+  `${COOKIE}=${v}; Path=/api; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
 const fail = (error, status = 400) => reply({ error }, status);
 const valid = (a, b) =>
   Number.isFinite(a) &&
@@ -81,14 +92,19 @@ export async function POST(req) {
     const admin = process.env.ADMIN_KEY;
     if (!url || !admin || admin.length < 32)
       return fail("Configure DATABASE_URL and ADMIN_KEY", 503);
-    if (typeof key !== "string" || !key) return fail("Access denied", 403);
     const device = ["pair", "report", "stop"].includes(action);
     const ip = (req.headers.get("x-forwarded-for") || "local").split(",")[0].trim();
     sql ??= postgres(url, { max: 2, prepare: false, idle_timeout: 15 });
     await ensure();
-    const isAdmin =
-      typeof key === "string" &&
-      timingSafeEqual(Buffer.from(hash(key)), Buffer.from(hash(admin)));
+    const viaCookie = (() => {
+      const c = cookieOf(req, COOKIE);
+      return !!c && same(c, session(admin));
+    })();
+    const isAdmin = viaCookie || (typeof key === "string" && !!key && same(key, admin));
+    if (action === "session") return reply({ ok: isAdmin });
+    if (action === "logout")
+      return reply({}, 200, { "Set-Cookie": setCookie("", 0) });
+    if (device && (typeof key !== "string" || !key)) return fail("Access denied", 403);
     if (!device && !isAdmin) {
       if (await limited("bad:" + hash(ip), "bad"))
         return fail("Too many attempts. Try again shortly.", 429);
@@ -96,6 +112,8 @@ export async function POST(req) {
     }
     if (await limited((device ? "dev:" + hash(key) : "adm:" + hash(ip)), device ? "device" : "admin"))
       return fail("Too many requests", 429);
+    if (action === "login")
+      return reply({}, 200, { "Set-Cookie": setCookie(session(admin), 60 * 60 * 24 * 30) });
     if (!device) await purge();
     if (action === "renew") {
       const invite = token();
@@ -140,7 +158,7 @@ export async function POST(req) {
       await audit("delete", id);
       return reply({});
     }
-    const digest = hash(key);
+    const digest = hash(String(key));
     if (action === "pair") {
       const credential = token();
       const rows =
