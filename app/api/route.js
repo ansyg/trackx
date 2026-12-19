@@ -110,10 +110,16 @@ async function purge() {
 }
 
 // ---- mail (SMTP) ----
-const appUrl = (req) =>
-  (process.env.APP_URL ||
-    (process.env.VERCEL_PROJECT_PRODUCTION_URL ? "https://" + process.env.VERCEL_PROJECT_PRODUCTION_URL : "") ||
-    new URL(req.url).origin).replace(/\/$/, "");
+// Links in emails must never be built from the request's Host header (reset poisoning):
+// in production they come only from configuration; the request origin is a local-dev fallback.
+const appUrl = (req) => {
+  const fixed =
+    process.env.APP_URL ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL ? "https://" + process.env.VERCEL_PROJECT_PRODUCTION_URL : "");
+  if (fixed) return fixed.replace(/\/$/, "");
+  if (process.env.NODE_ENV === "production") throw new Error("APP_URL is not configured");
+  return new URL(req.url).origin;
+};
 
 async function issueLink(req, user, kind) {
   const t = token();
