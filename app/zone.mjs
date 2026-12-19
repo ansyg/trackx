@@ -1,4 +1,5 @@
 export function zone(d, now = Date.now()) {
+  if (d.active === false) return "Inactive";
   if (!d.seen) return d.paired ? "Paused" : "Unpaired";
   if (now - Date.parse(d.seen) > 90000) return "Stale";
   const r = Math.PI / 180;

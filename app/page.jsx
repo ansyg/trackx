@@ -60,7 +60,7 @@ function Reporter() {
           );
         } catch (e) {
           if (running.current === session) {
-            if (e.code === 1 || e.message === "Device revoked") {
+            if (e.code === 1 || e.message.startsWith("Device revoked")) {
               running.current = false;
               toggle(false);
               set(e.message);
@@ -93,7 +93,7 @@ function Reporter() {
         <div className={"pulse" + (on ? " live" : "")}>
           <Icon d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Zm0-9.2a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6Z" />
         </div>
-        <span className="eyebrow">BillSoft · Device</span>
+        <span className="eyebrow">TrackX™ · a BillSoft product</span>
         <h1>{on ? "Sharing your location" : "Share this location?"}</h1>
         <p className="lead">
           Your company manager can see this device’s latest coordinates,
@@ -113,7 +113,7 @@ function Reporter() {
 }
 const colors = { Inside: "#00866c", Outside: "#c63721", Uncertain: "#bb7500" };
 const tone = { Inside: "ok", Outside: "bad", Uncertain: "warn" };
-const STATUSES = ["All", "Inside", "Outside", "Uncertain", "Stale", "Paused", "Unpaired"];
+const STATUSES = ["All", "Inside", "Outside", "Uncertain", "Stale", "Paused", "Unpaired", "Inactive"];
 function ago(t) {
   const s = Math.max(0, Math.round((Date.now() - Date.parse(t)) / 1000));
   if (s < 60) return "just now";
@@ -141,6 +141,10 @@ const I = {
   target: "M12 22v-4M12 6V2M2 12h4M18 12h4M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z",
   chat: "M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3 20.5l1.6-5.4A8.4 8.4 0 1 1 21 11.5Z",
   close: "M18 6 6 18M6 6l12 12",
+  power: "M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0",
+  mail: "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm18 2-10 7L2 6",
+  shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z",
+  check: "M20 6 9 17l-5-5",
   team: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
 };
 function Atlas({ rows, selected, pick, place }) {
@@ -229,16 +233,157 @@ function Atlas({ rows, selected, pick, place }) {
     </>
   );
 }
+function MailCheck() {
+  const [st, setSt] = useState(null),
+    [msg, setMsg] = useState(""),
+    [busy, setBusy] = useState(false);
+  useEffect(() => { api("mailstatus", "x").then(setSt).catch(() => {}); }, []);
+  if (!st) return null;
+  return (
+    <div className={"mailbox " + (st.configured ? "ok" : "bad")}>
+      <div>
+        <b>{st.configured ? "Email is set up" : "Email is not set up yet"}</b>
+        <small>{st.configured ? st.host + ":" + st.port + " · " + st.user : "Add SMTP_PASSWORD to send reset links and invitations."}</small>
+        {msg && <small>{msg}</small>}
+      </div>
+      <button className="btn ghost sm" disabled={busy || !st.configured} onClick={async () => {
+        setBusy(true); setMsg("");
+        try { const r = await api("mailtest", "x"); setMsg(r.sent ? "Test email sent to " + r.to : "Failed: " + r.error); } catch (e) { setMsg(e.message); }
+        setBusy(false);
+      }}>{busy ? "Sending…" : "Send test"}</button>
+    </div>
+  );
+}
+function Mark() {
+  return (
+    <p className="tm">TrackX™ is a trademark of BillSoft. © {new Date().getFullYear()} BillSoft. All rights reserved.</p>
+  );
+}
+function Auth({ onDone }) {
+  const [mode, setMode] = useState("signin"),
+    [busy, setBusy] = useState(false),
+    [err, setErr] = useState(""),
+    [show, setShow] = useState(false),
+    [token, setToken] = useState("");
+  useEffect(() => {
+    const t = new URLSearchParams(location.search).get("reset");
+    if (t) {
+      setToken(t);
+      setMode("reset");
+    }
+  }, []);
+  async function go(e) {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    setBusy(true);
+    setErr("");
+    try {
+      if (mode === "signin") {
+        await api("signin", "x", f);
+        onDone();
+      } else if (mode === "forgot") {
+        await api("forgot", "x", f);
+        setMode("sent");
+      } else if (mode === "reset") {
+        if (f.password !== f.confirm) throw Error("The two passwords don’t match");
+        await api("reset", token, { password: f.password });
+        history.replaceState(null, "", "/");
+        onDone();
+      }
+    } catch (x) {
+      setErr(x.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const titles = {
+    signin: ["Welcome back", "Sign in to manage devices and permitted areas."],
+    forgot: ["Forgot your password?", "Enter your email and we’ll send you a secure link to set a new one."],
+    sent: ["Check your inbox", "If that email belongs to a TrackX account, a reset link is on its way. It expires in 1 hour."],
+    reset: ["Choose a password", "Use at least 10 characters. You’ll be signed in right after."],
+  }[mode];
+  const pw = (name, label, auto) => (
+    <label className="field">
+      <span>{label}</span>
+      <div className="withbtn">
+        <input type={show ? "text" : "password"} name={name} placeholder="••••••••••" autoComplete={auto} minLength={mode === "reset" ? 10 : undefined} required />
+        <button type="button" className="iconbtn" aria-label={show ? "Hide" : "Show"} onClick={() => setShow(!show)}>
+          <Icon d={I.eye} />
+        </button>
+      </div>
+    </label>
+  );
+  return (
+    <div className="split">
+      <section className="brandpane">
+        <div className="gridbg" aria-hidden="true" />
+        <div className="brandtop">
+          <div className="logo sm"><Icon d={I.pin} size={18} /></div>
+          <b>TrackX<sup>™</sup></b>
+        </div>
+        <div className="brandmid">
+          <h2>Know where your team is working — with their consent.</h2>
+          <ul>
+            <li><Icon d={I.target} size={18} /> Permitted zones with live inside / outside status</li>
+            <li><Icon d={I.shield} size={18} /> Opt-in sharing: devices pair with a private one-use link</li>
+            <li><Icon d={I.power} size={18} /> Activate or deactivate any device instantly</li>
+          </ul>
+        </div>
+        <div className="brandfoot">
+          <span>A product of <b>BillSoft</b></span>
+          <Mark />
+        </div>
+      </section>
+      <section className="formpane">
+        <div className="formbox">
+          <div className="logo mobileonly"><Icon d={I.pin} size={22} /></div>
+          {mode === "sent" ? (
+            <>
+              <div className="okring"><Icon d={I.mail} size={26} /></div>
+              <h1>{titles[0]}</h1>
+              <p className="lead">{titles[1]}</p>
+              <button className="btn ghost" onClick={() => setMode("signin")}>Back to sign in</button>
+            </>
+          ) : (
+            <>
+              <h1>{titles[0]}</h1>
+              <p className="lead">{titles[1]}</p>
+              <form onSubmit={go} className="stack">
+                {mode !== "reset" && (
+                  <label className="field">
+                    <span>Email</span>
+                    <input name="email" type="email" placeholder="you@company.com" autoComplete="email" autoFocus required />
+                  </label>
+                )}
+                {mode === "signin" && pw("password", "Password", "current-password")}
+                {mode === "reset" && (<>{pw("password", "New password", "new-password")}{pw("confirm", "Confirm password", "new-password")}</>)}
+                {err && <div className="alert" role="alert">{err}</div>}
+                <button className="btn" disabled={busy}>
+                  {busy ? "Please wait…" : { signin: "Sign in", forgot: "Send reset link", reset: "Save and sign in" }[mode]}
+                </button>
+              </form>
+              {mode === "signin" && (
+                <button className="linkbtn" onClick={() => { setErr(""); setMode("forgot"); }}>Forgot password? · First time here?</button>
+              )}
+              {mode === "forgot" && (
+                <button className="linkbtn" onClick={() => { setErr(""); setMode("signin"); }}>← Back to sign in</button>
+              )}
+            </>
+          )}
+          <div className="mobileonly"><Mark /></div>
+        </div>
+      </section>
+    </div>
+  );
+}
 export default function Home() {
   const [editing, edit] = useState(null),
     [filter, choose] = useState("All"),
     [copied, copy] = useState(false),
     [busy, setBusy] = useState(false),
-    [reveal, setReveal] = useState(false),
     [toast, setToast] = useState(""),
     [inviteTo, setInviteTo] = useState(""),
-    [me, setMe] = useState(""),
-    [setup, setSetup] = useState(false),
+    [me, setMe] = useState(null),
     [team, setTeam] = useState(null),
     [users, setUsers] = useState([]);
   const form = useRef();
@@ -249,7 +394,7 @@ export default function Home() {
   }
   function notify(m) {
     setToast(m);
-    setTimeout(() => setToast(""), 2600);
+    setTimeout(() => setToast(""), 2800);
   }
   const [device, mode] = useState(false),
     [key, login] = useState(""),
@@ -258,23 +403,21 @@ export default function Home() {
     [error, warn] = useState(""),
     [add, show] = useState(false),
     [invite, link] = useState(""),
-    [selected, pick] = useState("");
-  const [checking, setChecking] = useState(true);
+    [selected, pick] = useState(""),
+    [checking, setChecking] = useState(true);
+  async function enter() {
+    const r = await api("session", "x");
+    if (r.ok) {
+      setMe(r.user);
+      save(await api("list", "x"));
+      login("x");
+    }
+  }
   useEffect(() => {
     const dev = location.search === "?device";
     mode(dev);
     if (dev) return setChecking(false);
-    api("session", "x")
-      .then(async (r) => {
-        setSetup(r.setup);
-        if (r.ok) {
-          setMe(r.user || "");
-          save(await api("list", "x"));
-          login("x");
-        }
-      })
-      .catch(() => {})
-      .finally(() => setChecking(false));
+    enter().catch(() => {}).finally(() => setChecking(false));
   }, []);
   useEffect(() => {
     if (!key) return;
@@ -288,8 +431,10 @@ export default function Home() {
               warn("");
             }
           })
-          .catch(() => {
-            if (alive) warn("Refresh failed · showing cached positions");
+          .catch((e) => {
+            if (!alive) return;
+            if (e.message === "Please sign in") location.reload();
+            else warn("Refresh failed · showing cached positions");
           }),
       10000,
     );
@@ -303,36 +448,24 @@ export default function Home() {
     const f = Object.fromEntries(new FormData(e.target));
     setBusy(true);
     try {
-      if (!key) {
-        await api(setup ? "setup" : "signin", setup ? f.setupkey : "x", {
-          username: f.username,
-          password: f.password,
-        });
-        const r = await api("session", "x");
-        setMe(r.user || "");
-        setSetup(false);
-      }
-      if (key) {
-        const result = await api(editing ? "edit" : "add", key, {
-          id: editing?.id,
-          ...f,
-          whatsapp: f.whatsapp || f.number,
-          lat: +f.lat,
-          lng: +f.lng,
-          radius: +f.radius,
-        });
-        copy(false);
-        if (result.invite) {
-          link(location.origin + "/?device#" + result.invite);
-          setInviteTo(f.whatsapp || f.number);
-        } else notify("Changes saved");
-        show(false);
-        edit(null);
-        search("");
-        choose("All");
-      }
-      save(await api("list", "x"));
-      login("x");
+      const result = await api(editing ? "edit" : "add", key, {
+        id: editing?.id,
+        ...f,
+        whatsapp: f.whatsapp || f.number,
+        lat: +f.lat,
+        lng: +f.lng,
+        radius: +f.radius,
+      });
+      copy(false);
+      if (result.invite) {
+        link(location.origin + "/?device#" + result.invite);
+        setInviteTo(f.whatsapp || f.number);
+      } else notify("Changes saved");
+      show(false);
+      edit(null);
+      search("");
+      choose("All");
+      save(await api("list", key));
       warn("");
     } catch (e) {
       warn(e.message);
@@ -342,65 +475,13 @@ export default function Home() {
   }
   if (device) return <Reporter />;
   if (checking) return <div className="center" />;
-  if (!key)
-    return (
-      <div className="center">
-        <article className="card login">
-          <div className="logo"><Icon d={I.pin} size={22} /></div>
-          <span className="eyebrow">BillSoft · Device Operations</span>
-          <h1>TrackX</h1>
-          <p className="lead">
-            Manage company devices, check permitted areas and review the latest
-            shared locations.
-          </p>
-          <form onSubmit={submit} className="stack">
-            {setup && (
-              <p className="hint">
-                First run: create your manager account. You’ll need the setup key (ADMIN_KEY) once.
-              </p>
-            )}
-            <label className="field">
-              <span>Username</span>
-              <input name="username" placeholder="e.g. anselm" autoComplete="username" autoCapitalize="none" autoFocus required />
-            </label>
-            <label className="field">
-              <span>Password</span>
-              <div className="withbtn">
-                <input
-                  type={reveal ? "text" : "password"}
-                  name="password"
-                  placeholder={setup ? "At least 10 characters" : "Your password"}
-                  autoComplete={setup ? "new-password" : "current-password"}
-                  required
-                />
-                <button type="button" className="iconbtn" aria-label={reveal ? "Hide password" : "Show password"} onClick={() => setReveal(!reveal)}>
-                  <Icon d={I.eye} />
-                </button>
-              </div>
-            </label>
-            {setup && (
-              <label className="field">
-                <span>Setup key</span>
-                <input type="password" name="setupkey" placeholder="ADMIN_KEY from your server settings" autoComplete="off" required />
-              </label>
-            )}
-            {error && <div className="alert" role="alert">{error}</div>}
-            <button className="btn" disabled={busy}>
-              {busy ? "Please wait…" : setup ? "Create account" : "Sign in"}
-            </button>
-          </form>
-        </article>
-      </div>
-    );
+  if (!key) return <Auth onDone={() => enter().catch((e) => alert(e.message))} />;
   const count = (v) => rows.filter((d) => v === "All" || zone(d) === v).length;
   const filtered = rows.filter(
     (d) =>
       (filter === "All" || filter === zone(d)) &&
       [d.label, d.phone, d.wa].some((s) =>
-        s
-          .toLowerCase()
-          .replaceAll(" ", "")
-          .includes(q.toLowerCase().replaceAll(" ", "")),
+        s.toLowerCase().replaceAll(" ", "").includes(q.toLowerCase().replaceAll(" ", "")),
       ),
   );
   const scrollTop = () => {
@@ -418,6 +499,7 @@ export default function Home() {
     String(to).replace(/\D/g, "") +
     "?text=" +
     encodeURIComponent("Hello, please open this private link on your phone to share your work location: " + invite);
+  const refreshUsers = async () => setUsers(await api("users", "x"));
   return (
     <main>
       <aside>
@@ -425,25 +507,25 @@ export default function Home() {
           <div className="brand">
             <div className="logo sm"><Icon d={I.pin} size={18} /></div>
             <div>
-              <h1>TrackX</h1>
-              <span className="eyebrow">BillSoft · Device Operations</span>
+              <h1>TrackX<sup>™</sup></h1>
+              <span className="eyebrow">a BillSoft product</span>
             </div>
           </div>
           <div className="topactions">
-          {me && <span className="me">{me}</span>}
-          <button className="iconbtn" title="Team and password" aria-label="Team" onClick={async () => {
-            if (team) return setTeam(null);
-            setTeam(true);
-            try { setUsers(await api("users", "x")); } catch (e) { warn(e.message); }
-          }}>
-            <Icon d={I.team} />
-          </button>
-          <button className="iconbtn" title="Sign out" aria-label="Sign out" onClick={() => api("logout", "x").finally(() => location.reload())}>
-            <Icon d={I.out} />
-          </button>
+            <button className={"iconbtn" + (team ? " on" : "")} title="Team" aria-label="Team" onClick={async () => {
+              if (team) return setTeam(null);
+              setTeam(true);
+              try { await refreshUsers(); } catch (e) { warn(e.message); }
+            }}>
+              <Icon d={I.team} />
+            </button>
+            <button className="iconbtn" title="Sign out" aria-label="Sign out" onClick={() => api("logout", "x").finally(() => location.reload())}>
+              <Icon d={I.out} />
+            </button>
           </div>
         </header>
         <div className="body">
+          <div className="whoami">Signed in as <b>{me?.name || me?.email}</b><span>{me?.email}</span></div>
           {team && (
             <section className="panel">
               <div className="panelhead">
@@ -452,28 +534,40 @@ export default function Home() {
               </div>
               <ul className="users">
                 {users.map((u) => (
-                  <li key={u.id}>
-                    <span>{u.username}{u.username === me && <em> (you)</em>}</span>
-                    {u.username !== me && (
-                      <button className="iconbtn sm" aria-label={"Remove " + u.username} onClick={async () => {
-                        if (!confirm("Remove " + u.username + "?")) return;
-                        try { await api("deluser", "x", { id: u.id }); setUsers(await api("users", "x")); notify("Account removed"); } catch (e) { warn(e.message); }
-                      }}><Icon d={I.trash} size={16} /></button>
+                  <li key={u.id} className={u.active ? "" : "off"}>
+                    <div className="uinfo">
+                      <b>{u.name || u.email}{u.email === me?.email && <em> (you)</em>}</b>
+                      <small>{u.email}{!u.has_password && " · invite pending"}{!u.active && " · deactivated"}</small>
+                    </div>
+                    {u.email !== me?.email && (
+                      <div className="uact">
+                        {!u.has_password && u.active && (
+                          <button className="iconbtn sm" title="Resend invite" aria-label="Resend invite" onClick={async () => {
+                            try { const r = await api("resend", "x", { id: u.id }); notify(r.sent ? "Invite sent" : "Not sent: " + (r.error || "email is not configured")); } catch (e) { warn(e.message); }
+                          }}><Icon d={I.mail} size={16} /></button>
+                        )}
+                        <button className={"switch" + (u.active ? " on" : "")} role="switch" aria-checked={u.active} aria-label={(u.active ? "Deactivate " : "Activate ") + u.email} onClick={async () => {
+                          try { await api("setuser", "x", { id: u.id, active: !u.active }); await refreshUsers(); notify(u.active ? "Account deactivated" : "Account activated"); } catch (e) { warn(e.message); }
+                        }}><i /></button>
+                        <button className="iconbtn sm" aria-label={"Remove " + u.email} onClick={async () => {
+                          if (!confirm("Permanently remove " + u.email + "?")) return;
+                          try { await api("deluser", "x", { id: u.id }); await refreshUsers(); notify("Account removed"); } catch (e) { warn(e.message); }
+                        }}><Icon d={I.trash} size={16} /></button>
+                      </div>
                     )}
                   </li>
                 ))}
               </ul>
+              <MailCheck />
               <form className="stack" onSubmit={async (e) => {
                 e.preventDefault();
                 const f = Object.fromEntries(new FormData(e.target));
-                try { await api("adduser", "x", f); e.target.reset(); setUsers(await api("users", "x")); notify("Account added"); warn(""); } catch (er) { warn(er.message); }
+                try { const r = await api("adduser", "x", f); e.target.reset(); await refreshUsers(); notify(r.sent ? "Invitation emailed" : "Account created, email not sent: " + (r.error || "not configured")); warn(""); } catch (er) { warn(er.message); }
               }}>
-                <legend>Add a manager</legend>
-                <div className="row2">
-                  <input name="username" placeholder="username" autoCapitalize="none" required />
-                  <input name="password" type="password" placeholder="password (10+)" autoComplete="new-password" required />
-                </div>
-                <button className="btn ghost">Add account</button>
+                <legend>Invite a manager</legend>
+                <input name="name" placeholder="Full name" required />
+                <input name="email" type="email" placeholder="email@company.com" required />
+                <button className="btn ghost">Send invitation</button>
               </form>
               <form className="stack" onSubmit={async (e) => {
                 e.preventDefault();
@@ -481,7 +575,7 @@ export default function Home() {
                 try { await api("passwd", "x", f); e.target.reset(); notify("Password changed"); warn(""); } catch (er) { warn(er.message); }
               }}>
                 <legend>Change my password</legend>
-                <input name="password" type="password" placeholder="new password (10+)" autoComplete="new-password" required />
+                <input name="password" type="password" placeholder="new password (10+ characters)" autoComplete="new-password" minLength={10} required />
                 <button className="btn ghost">Update password</button>
               </form>
             </section>
@@ -494,14 +588,7 @@ export default function Home() {
               </button>
             ))}
           </div>
-          <button
-            className="btn"
-            onClick={() => {
-              edit(null);
-              show(!add);
-              link("");
-            }}
-          >
+          <button className="btn" onClick={() => { edit(null); show(!add); link(""); }}>
             <Icon d={add ? I.close : I.plus} /> {add ? "Cancel" : "Register device"}
           </button>
           {error && <div className="alert" role="alert">{error}</div>}
@@ -514,18 +601,9 @@ export default function Home() {
               <p>Private and single-use · expires in 15 minutes. Send it only to the intended person.</p>
               <input readOnly value={invite} onFocus={(e) => e.target.select()} />
               <div className="row2">
-                <button
-                  className="btn"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(invite);
-                      copy(true);
-                      notify("Link copied");
-                    } catch {
-                      warn("Select and copy the link manually");
-                    }
-                  }}
-                >
+                <button className="btn" onClick={async () => {
+                  try { await navigator.clipboard.writeText(invite); copy(true); notify("Link copied"); } catch { warn("Select and copy the link manually"); }
+                }}>
                   <Icon d={I.link} /> {copied ? "Copied" : "Copy link"}
                 </button>
                 {inviteTo && (
@@ -538,59 +616,29 @@ export default function Home() {
           )}
           {add && (
             <form className="panel formpanel" ref={form} key={editing?.id || "new"} onSubmit={submit}>
-              <div className="panelhead">
-                <b>{editing ? "Edit device" : "New device"}</b>
-              </div>
+              <div className="panelhead"><b>{editing ? "Edit device" : "New device"}</b></div>
               <fieldset>
                 <legend>Device</legend>
-                <label className="field">
-                  <span>Name</span>
-                  <input name="label" required maxLength={60} placeholder="e.g. Nipher Hardware" defaultValue={editing?.label} />
-                </label>
+                <label className="field"><span>Name</span><input name="label" required maxLength={60} placeholder="e.g. Nipher Hardware" defaultValue={editing?.label} /></label>
                 <div className="row2">
-                  <label className="field">
-                    <span>Phone</span>
-                    <input name="number" required placeholder="+255 7XX XXX XXX" defaultValue={editing?.phone} />
-                  </label>
-                  <label className="field">
-                    <span>WhatsApp <i>(optional)</i></span>
-                    <input name="whatsapp" placeholder="Same as phone" defaultValue={editing?.wa} />
-                  </label>
+                  <label className="field"><span>Phone</span><input name="number" required placeholder="+255 7XX XXX XXX" defaultValue={editing?.phone} /></label>
+                  <label className="field"><span>WhatsApp <i>(optional)</i></span><input name="whatsapp" placeholder="Same as phone" defaultValue={editing?.wa} /></label>
                 </div>
               </fieldset>
               <fieldset>
                 <legend>Allowed zone</legend>
                 <p className="hint">Click anywhere on the map to fill the centre, or use your current position.</p>
                 <div className="row2">
-                  <label className="field">
-                    <span>Latitude</span>
-                    <input name="lat" type="number" step="any" required placeholder="-6.8165" defaultValue={editing?.lat0} />
-                  </label>
-                  <label className="field">
-                    <span>Longitude</span>
-                    <input name="lng" type="number" step="any" required placeholder="39.2803" defaultValue={editing?.lng0} />
-                  </label>
+                  <label className="field"><span>Latitude</span><input name="lat" type="number" step="any" required placeholder="-6.8165" defaultValue={editing?.lat0} /></label>
+                  <label className="field"><span>Longitude</span><input name="lng" type="number" step="any" required placeholder="39.2803" defaultValue={editing?.lng0} /></label>
                 </div>
-                <button
-                  type="button"
-                  className="btn ghost"
-                  onClick={() =>
-                    navigator.geolocation?.getCurrentPosition(
-                      (p) => place(p.coords.latitude, p.coords.longitude),
-                      () => warn("Location permission denied"),
-                    )
-                  }
-                >
+                <button type="button" className="btn ghost" onClick={() =>
+                  navigator.geolocation?.getCurrentPosition((p) => place(p.coords.latitude, p.coords.longitude), () => warn("Location permission denied"))}>
                   <Icon d={I.target} /> Use my current location
                 </button>
-                <label className="field">
-                  <span>Radius <i>(metres, 10–500000)</i></span>
-                  <input name="radius" type="number" step={1} required defaultValue={editing?.radius ?? 200} />
-                </label>
+                <label className="field"><span>Radius <i>(metres, 10–500000)</i></span><input name="radius" type="number" step={1} required defaultValue={editing?.radius ?? 200} /></label>
               </fieldset>
-              <button className="btn" disabled={busy}>
-                {busy ? "Saving…" : editing ? "Save changes" : "Create pairing link"}
-              </button>
+              <button className="btn" disabled={busy}>{busy ? "Saving…" : editing ? "Save changes" : "Create pairing link"}</button>
             </form>
           )}
           <label className="search">
@@ -599,9 +647,7 @@ export default function Home() {
           </label>
           <div className="chips" role="tablist" aria-label="Filter by status">
             {STATUSES.map((v) => (
-              <button key={v} className={"chip" + (filter === v ? " on" : "")} onClick={() => choose(v)}>
-                {v} <em>{count(v)}</em>
-              </button>
+              <button key={v} className={"chip" + (filter === v ? " on" : "")} onClick={() => choose(v)}>{v} <em>{count(v)}</em></button>
             ))}
           </div>
           {!filtered.length && (
@@ -616,21 +662,27 @@ export default function Home() {
               const z = zone(d),
                 open = selected === d.id;
               return (
-                <li key={d.id} className={"card2" + (open ? " active" : "")}>
-                  <button className="row" onClick={() => pick(open ? "" : d.id)} aria-expanded={open}>
-                    <span className={"dot " + (tone[z] || "idle")} />
-                    <span className="who">
-                      <b>{d.label}</b>
-                      <small>{d.seen ? "Updated " + ago(d.seen) : d.phone}</small>
-                    </span>
-                    <span className={"badge " + (tone[z] || "idle")}>{z}</span>
-                  </button>
+                <li key={d.id} className={"card2" + (open ? " active" : "") + (d.active ? "" : " off")}>
+                  <div className="rowwrap">
+                    <button className="row" onClick={() => pick(open ? "" : d.id)} aria-expanded={open}>
+                      <span className={"dot " + (tone[z] || "idle")} />
+                      <span className="who">
+                        <b>{d.label}</b>
+                        <small>{d.seen ? "Updated " + ago(d.seen) : d.phone}</small>
+                      </span>
+                      <span className={"badge " + (tone[z] || "idle")}>{z}</span>
+                    </button>
+                    <button className={"switch" + (d.active ? " on" : "")} role="switch" aria-checked={d.active} aria-label={(d.active ? "Deactivate " : "Activate ") + d.label} title={d.active ? "Deactivate device" : "Activate device"} onClick={async () => {
+                      try { await api("setdevice", key, { id: d.id, active: !d.active }); save(await api("list", key)); notify(d.active ? d.label + " deactivated" : d.label + " activated"); } catch (e) { warn(e.message); }
+                    }}><i /></button>
+                  </div>
                   {open && (
                     <div className="detail">
                       <dl>
                         <div><dt>Phone</dt><dd>{d.phone}</dd></div>
                         <div><dt>WhatsApp</dt><dd>{d.wa}</dd></div>
                         <div><dt>Zone</dt><dd>{d.radius} m</dd></div>
+                        <div><dt>Status</dt><dd>{d.active ? "Active" : "Deactivated"}</dd></div>
                         {d.seen && <div><dt>Accuracy</dt><dd>±{Math.round(d.accuracy)} m</dd></div>}
                         {d.seen && <div className="wide"><dt>Last fix</dt><dd>{new Date(d.seen).toLocaleString()}<br />{d.lat.toFixed(5)}, {d.lng.toFixed(5)}</dd></div>}
                       </dl>
@@ -640,50 +692,27 @@ export default function Home() {
                             <Icon d={I.ext} size={16} /> Google Maps
                           </a>
                         )}
-                        <button
-                          className="btn ghost sm"
-                          onClick={() => {
-                            edit(d);
-                            show(true);
-                            link("");
-                            scrollTop();
-                          }}
-                        >
+                        <button className="btn ghost sm" onClick={() => { edit(d); show(true); link(""); scrollTop(); }}>
                           <Icon d={I.edit} size={16} /> Edit
                         </button>
-                        <button
-                          className="btn ghost sm"
-                          onClick={async () => {
-                            if (!confirm("Disconnect this device, clear its last position and issue a new link?")) return;
-                            try {
-                              const result = await api("renew", key, { id: d.id });
-                              copy(false);
-                              link(location.origin + "/?device#" + result.invite);
-                              setInviteTo(d.wa);
-                              show(false);
-                              save(await api("list", key));
-                              scrollTop();
-                            } catch (e) {
-                              warn(e.message);
-                            }
-                          }}
-                        >
+                        <button className="btn ghost sm" onClick={async () => {
+                          if (!confirm("Disconnect this device, clear its last position and issue a new link?")) return;
+                          try {
+                            const result = await api("renew", key, { id: d.id });
+                            copy(false);
+                            link(location.origin + "/?device#" + result.invite);
+                            setInviteTo(d.wa);
+                            show(false);
+                            save(await api("list", key));
+                            scrollTop();
+                          } catch (e) { warn(e.message); }
+                        }}>
                           <Icon d={I.link} size={16} /> New link
                         </button>
-                        <button
-                          className="btn danger sm"
-                          onClick={async () => {
-                            if (confirm("Revoke this device and erase its record?"))
-                              try {
-                                await api("delete", key, { id: d.id });
-                                pick("");
-                                save(await api("list", key));
-                                notify("Device removed");
-                              } catch (e) {
-                                warn(e.message);
-                              }
-                          }}
-                        >
+                        <button className="btn danger sm" onClick={async () => {
+                          if (confirm("Revoke this device and erase its record?"))
+                            try { await api("delete", key, { id: d.id }); pick(""); save(await api("list", key)); notify("Device removed"); } catch (e) { warn(e.message); }
+                        }}>
                           <Icon d={I.trash} size={16} /> Remove
                         </button>
                       </div>
@@ -694,8 +723,9 @@ export default function Home() {
             })}
           </ul>
           <p className="legend">
-            <span className="dot ok" /> Inside <span className="dot bad" /> Outside <span className="dot warn" /> Uncertain <span className="dot idle" /> No recent fix (90 s). Hollow pins show zones only.
+            <span className="dot ok" /> Inside <span className="dot bad" /> Outside <span className="dot warn" /> Uncertain <span className="dot idle" /> No recent fix / inactive. Hollow pins show zones only.
           </p>
+          <Mark />
         </div>
       </aside>
       <Atlas place={place} rows={filtered} selected={selected} pick={pick} />
