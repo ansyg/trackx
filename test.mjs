@@ -69,3 +69,26 @@ test("device lifecycle", { skip: !process.env.TEST_URL }, async () => {
   await call("report", replacement.credential, point, 403);
   await call("report", credential, point, 403);
 });
+
+test("account login", { skip: !process.env.TEST_URL }, async () => {
+  const post = (body, cookie) =>
+    fetch(process.env.TEST_URL + "/api", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(cookie && { cookie }) },
+      body: JSON.stringify(body),
+    });
+  const name = "t" + Date.now();
+  const pw = "correct-horse-battery";
+  assert.equal((await post({ action: "adduser", key: process.env.ADMIN_KEY, username: name, password: pw })).status, 200);
+  assert.equal((await post({ action: "signin", key: "x", username: name, password: "wrong-password-1" })).status, 403);
+  const ok = await post({ action: "signin", key: "x", username: name, password: pw });
+  assert.equal(ok.status, 200);
+  const cookie = ok.headers.get("set-cookie").split(";")[0];
+  const s = await (await post({ action: "session", key: "x" }, cookie)).json();
+  assert.equal(s.user, name);
+  assert.equal((await post({ action: "list", key: "x" }, cookie)).status, 200);
+  await post({ action: "logout", key: "x" }, cookie);
+  assert.equal((await post({ action: "list", key: "x" }, cookie)).status, 403);
+  const id = (await (await post({ action: "users", key: process.env.ADMIN_KEY })).json()).find((u) => u.username === name).id;
+  await post({ action: "deluser", key: process.env.ADMIN_KEY, id });
+});

@@ -141,6 +141,7 @@ const I = {
   target: "M12 22v-4M12 6V2M2 12h4M18 12h4M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z",
   chat: "M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3 20.5l1.6-5.4A8.4 8.4 0 1 1 21 11.5Z",
   close: "M18 6 6 18M6 6l12 12",
+  team: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
 };
 function Atlas({ rows, selected, pick, place }) {
   const ref = useRef(),
@@ -235,7 +236,11 @@ export default function Home() {
     [busy, setBusy] = useState(false),
     [reveal, setReveal] = useState(false),
     [toast, setToast] = useState(""),
-    [inviteTo, setInviteTo] = useState("");
+    [inviteTo, setInviteTo] = useState(""),
+    [me, setMe] = useState(""),
+    [setup, setSetup] = useState(false),
+    [team, setTeam] = useState(null),
+    [users, setUsers] = useState([]);
   const form = useRef();
   function place(lat, lng) {
     if (!form.current) return;
@@ -261,7 +266,9 @@ export default function Home() {
     if (dev) return setChecking(false);
     api("session", "x")
       .then(async (r) => {
+        setSetup(r.setup);
         if (r.ok) {
+          setMe(r.user || "");
           save(await api("list", "x"));
           login("x");
         }
@@ -293,11 +300,18 @@ export default function Home() {
   }, [key]);
   async function submit(e) {
     e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.target)),
-      password = key || f.password;
+    const f = Object.fromEntries(new FormData(e.target));
     setBusy(true);
     try {
-      if (!key) await api("login", password);
+      if (!key) {
+        await api(setup ? "setup" : "signin", setup ? f.setupkey : "x", {
+          username: f.username,
+          password: f.password,
+        });
+        const r = await api("session", "x");
+        setMe(r.user || "");
+        setSetup(false);
+      }
       if (key) {
         const result = await api(editing ? "edit" : "add", key, {
           id: editing?.id,
@@ -317,7 +331,7 @@ export default function Home() {
         search("");
         choose("All");
       }
-      save(await api("list", key || "x"));
+      save(await api("list", "x"));
       login("x");
       warn("");
     } catch (e) {
@@ -340,26 +354,39 @@ export default function Home() {
             shared locations.
           </p>
           <form onSubmit={submit} className="stack">
-            <p className="hint">Enter it once. This browser stays signed in for 30 days.</p>
+            {setup && (
+              <p className="hint">
+                First run: create your manager account. You’ll need the setup key (ADMIN_KEY) once.
+              </p>
+            )}
             <label className="field">
-              <span>Manager access key</span>
+              <span>Username</span>
+              <input name="username" placeholder="e.g. anselm" autoComplete="username" autoCapitalize="none" autoFocus required />
+            </label>
+            <label className="field">
+              <span>Password</span>
               <div className="withbtn">
                 <input
                   type={reveal ? "text" : "password"}
                   name="password"
-                  placeholder="Paste your key"
-                  autoComplete="off"
-                  autoFocus
+                  placeholder={setup ? "At least 10 characters" : "Your password"}
+                  autoComplete={setup ? "new-password" : "current-password"}
                   required
                 />
-                <button type="button" className="iconbtn" aria-label={reveal ? "Hide key" : "Show key"} onClick={() => setReveal(!reveal)}>
+                <button type="button" className="iconbtn" aria-label={reveal ? "Hide password" : "Show password"} onClick={() => setReveal(!reveal)}>
                   <Icon d={I.eye} />
                 </button>
               </div>
             </label>
+            {setup && (
+              <label className="field">
+                <span>Setup key</span>
+                <input type="password" name="setupkey" placeholder="ADMIN_KEY from your server settings" autoComplete="off" required />
+              </label>
+            )}
             {error && <div className="alert" role="alert">{error}</div>}
             <button className="btn" disabled={busy}>
-              {busy ? "Checking…" : "Open device map"}
+              {busy ? "Please wait…" : setup ? "Create account" : "Sign in"}
             </button>
           </form>
         </article>
@@ -402,11 +429,63 @@ export default function Home() {
               <span className="eyebrow">BillSoft · Device Operations</span>
             </div>
           </div>
+          <div className="topactions">
+          {me && <span className="me">{me}</span>}
+          <button className="iconbtn" title="Team and password" aria-label="Team" onClick={async () => {
+            if (team) return setTeam(null);
+            setTeam(true);
+            try { setUsers(await api("users", "x")); } catch (e) { warn(e.message); }
+          }}>
+            <Icon d={I.team} />
+          </button>
           <button className="iconbtn" title="Sign out" aria-label="Sign out" onClick={() => api("logout", "x").finally(() => location.reload())}>
             <Icon d={I.out} />
           </button>
+          </div>
         </header>
         <div className="body">
+          {team && (
+            <section className="panel">
+              <div className="panelhead">
+                <b>Team accounts</b>
+                <button className="iconbtn sm" aria-label="Close" onClick={() => setTeam(null)}><Icon d={I.close} size={16} /></button>
+              </div>
+              <ul className="users">
+                {users.map((u) => (
+                  <li key={u.id}>
+                    <span>{u.username}{u.username === me && <em> (you)</em>}</span>
+                    {u.username !== me && (
+                      <button className="iconbtn sm" aria-label={"Remove " + u.username} onClick={async () => {
+                        if (!confirm("Remove " + u.username + "?")) return;
+                        try { await api("deluser", "x", { id: u.id }); setUsers(await api("users", "x")); notify("Account removed"); } catch (e) { warn(e.message); }
+                      }}><Icon d={I.trash} size={16} /></button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <form className="stack" onSubmit={async (e) => {
+                e.preventDefault();
+                const f = Object.fromEntries(new FormData(e.target));
+                try { await api("adduser", "x", f); e.target.reset(); setUsers(await api("users", "x")); notify("Account added"); warn(""); } catch (er) { warn(er.message); }
+              }}>
+                <legend>Add a manager</legend>
+                <div className="row2">
+                  <input name="username" placeholder="username" autoCapitalize="none" required />
+                  <input name="password" type="password" placeholder="password (10+)" autoComplete="new-password" required />
+                </div>
+                <button className="btn ghost">Add account</button>
+              </form>
+              <form className="stack" onSubmit={async (e) => {
+                e.preventDefault();
+                const f = Object.fromEntries(new FormData(e.target));
+                try { await api("passwd", "x", f); e.target.reset(); notify("Password changed"); warn(""); } catch (er) { warn(er.message); }
+              }}>
+                <legend>Change my password</legend>
+                <input name="password" type="password" placeholder="new password (10+)" autoComplete="new-password" required />
+                <button className="btn ghost">Update password</button>
+              </form>
+            </section>
+          )}
           <div className="stats">
             {stats.map(([name, n, f, t]) => (
               <button key={name} className={"stat " + t + (filter === f && f !== "All" ? " on" : "")} onClick={() => choose(f === filter ? "All" : f)}>
