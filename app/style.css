@@ -1,0 +1,152 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #e9f1ef;
+  color: #163341;
+  font: 15px/1.5 system-ui;
+}
+main {
+  display: grid;
+  grid-template-columns: 380px 1fr;
+  height: 100dvh;
+}
+aside,
+article {
+  padding: 28px;
+  background: white;
+  overflow: auto;
+}
+article {
+  margin: 10vh auto;
+  width: min(92%, 430px);
+  border-radius: 20px;
+  box-shadow: 0 18px 60px #16334115;
+}
+small {
+  letter-spacing: 2px;
+  color: #087765;
+  font-weight: 800;
+}
+h1 {
+  letter-spacing: -1px;
+  margin: 6px 0;
+}
+p,
+label {
+  font-size: 13px;
+  color: #506373;
+}
+button,
+input {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #d9e4e3;
+  border-radius: 9px;
+  margin: 7px 0;
+  font: inherit;
+}
+button {
+  background: #006e60;
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+  border: 0;
+}
+button:hover {
+  filter: brightness(0.92);
+}
+section,
+form {
+  padding: 14px;
+  border: 1px solid #d9e4e3;
+  border-radius: 12px;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.active {
+  background: #effaf6;
+  border-color: teal;
+}
+.row,
+.remove {
+  text-align: left;
+  background: transparent;
+  font-weight: 400;
+  color: inherit;
+  padding: 0;
+  margin: 0;
+}
+.remove,
+[role="alert"] {
+  color: #b33424;
+  font-size: 13px;
+}
+strong {
+  float: right;
+  font-size: 13px;
+}
+section p {
+  margin: 4px 0;
+}
+.map {
+  height: 100%;
+}
+@media (max-width: 740px) {
+  main {
+    grid-template-columns: 1fr;
+    grid-template-rows: 40dvh 60dvh;
+  }
+  aside {
+    grid-row: 2;
+    padding: 16px;
+  }
+}
+select,
+.secondary {
+  background: #edf5f4;
+  color: #16554e;
+  border: 0;
+  border-radius: 9px;
+  width: 100%;
+  padding: 10px;
+  font: inherit;
+}
+body {
+  background:
+    radial-gradient(ellipse at top left, #205d61, transparent 65%), #0c2533;
+  min-height: 100vh;
+  margin: 0;
+  display: flow-root;
+}
+article {
+  border-top: 5px solid #1bc29c;
+}
+article h1 {
+  font-size: 42px;
+  letter-spacing: -2px;
+}
+article form {
+  padding: 0;
+  border: 0;
+}
+aside {
+  box-shadow: 0 0 24px #17263c22;
+  z-index: 1100;
+}
+h1 {
+  letter-spacing: -1.4px;
+}
+section:has(.row):hover {
+  border-color: #087765;
+}
+a {
+  color: #086e65;
+}
+.remove {
+  margin: 10px 0;
+}
+main {
+  background: #edf4f2;
+}
