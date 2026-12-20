@@ -370,3 +370,6 @@ body { background: #eef2f4; }
   .map-frame .my-position { left: 54px; width: min(250px, calc(100% - 70px)); }
   .has-drawer .map-switch, .has-drawer .map-summary { left: 50%; }
 }
+
+.req { color: #c0392b; font-weight: 800; }
+.reqnote { color: var(--muted); font-size: 12px; font-weight: 600; margin-left: auto; }

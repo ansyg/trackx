@@ -950,12 +950,12 @@ export default function Home() {
           <aside className="drawer formdrawer" aria-label="Device form">
             <div className="drawerscroll">
               <form className="panel formpanel" ref={form} key={editing?.id || "new"} onSubmit={submit}>
-              <div className="panelhead"><b>{editing ? "Edit device" : "New device"}</b></div>
+              <div className="panelhead"><b>{editing ? "Edit device" : "New device"}</b><small className="reqnote"><b className="req">*</b> required</small></div>
               <fieldset>
                 <legend>Device</legend>
-                <label className="field"><span>Name</span><input name="label" required maxLength={60} placeholder="e.g. Sales phone" defaultValue={editing?.label} /></label>
+                <label className="field"><span>Name<b className="req" aria-hidden="true"> *</b></span><input name="label" required maxLength={60} placeholder="e.g. Sales phone" defaultValue={editing?.label} /></label>
                 <div className="row2">
-                  <label className="field"><span>Phone</span><input name="number" required placeholder="+255 7XX XXX XXX" defaultValue={editing?.phone} /></label>
+                  <label className="field"><span>Phone<b className="req" aria-hidden="true"> *</b></span><input name="number" required placeholder="+255 7XX XXX XXX" defaultValue={editing?.phone} /></label>
                   <label className="field"><span>WhatsApp <i>(optional)</i></span><input name="whatsapp" placeholder="Same as phone" defaultValue={editing?.wa} /></label>
                 </div>
               </fieldset>
@@ -964,14 +964,14 @@ export default function Home() {
                 <legend>Allowed zone</legend>
                 <p className="hint">Click anywhere on the map to fill the centre, or use your current position.</p>
                 <div className="row2">
-                  <label className="field"><span>Latitude</span><input name="lat" type="number" step="any" required placeholder="-6.8165" defaultValue={editing?.lat0} /></label>
-                  <label className="field"><span>Longitude</span><input name="lng" type="number" step="any" required placeholder="39.2803" defaultValue={editing?.lng0} /></label>
+                  <label className="field"><span>Latitude<b className="req" aria-hidden="true"> *</b></span><input name="lat" type="number" step="any" required placeholder="-6.8165" defaultValue={editing?.lat0} /></label>
+                  <label className="field"><span>Longitude<b className="req" aria-hidden="true"> *</b></span><input name="lng" type="number" step="any" required placeholder="39.2803" defaultValue={editing?.lng0} /></label>
                 </div>
                 <button type="button" className="btn ghost" onClick={() =>
                   locate().then(p => place(p.coords.latitude, p.coords.longitude)).catch(e => warn(e.message))}>
                   <Icon d={I.target} /> Use my current location
                 </button>
-                <label className="field"><span>Radius <i>(metres, 10–500000)</i></span><input name="radius" type="number" step={1} required defaultValue={editing?.radius ?? 200} /></label>
+                <label className="field"><span>Radius <i>(metres, 10–500000)</i><b className="req" aria-hidden="true"> *</b></span><input name="radius" type="number" step={1} required defaultValue={editing?.radius ?? 200} /></label>
               </fieldset>
               <button className="btn" disabled={busy}>{busy ? "Saving…" : editing ? "Save changes" : "Create pairing link"}</button>
             </form>
