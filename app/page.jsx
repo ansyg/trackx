@@ -528,12 +528,16 @@ export default function Home() {
     const input = e.currentTarget.elements.lookup;
     const digits = imei(input.value);
     if (!digits) { input.setCustomValidity("Enter a valid 15-digit IMEI"); input.reportValidity(); return; }
+    if (await lookupImei(digits)) input.value = "";
+  }
+  async function lookupImei(digits) {
     try {
       const result = await api("lookup","x",{imei:digits});
-      input.value = "";
       choose("All"); search(""); setRecovery("All");
       setMatch(result.id || "missing"); pick(result.id || "");
-    } catch (err) { notify(err.message); }
+      if (!result.id) notify("No registered device has that IMEI");
+      return true;
+    } catch (err) { notify(err.message); return false; }
   }
   const [mine, setMine] = useState(null);
   const [locating, setLocating] = useState(false);
@@ -905,10 +909,15 @@ export default function Home() {
           )}
           <label className="search">
             <Icon d={I.search} />
-            <input placeholder="Asset, person, serial, phone or IMEI ending" value={q} onChange={(e) => {setMatch(""); search(e.target.value)}} />
+            <input placeholder="Search, or paste a full IMEI to locate it" value={q} onChange={(e) => {
+              setMatch("");
+              const v = e.target.value;
+              if (/^[\d\s-]{15,22}$/.test(v) && imei(v)) { lookupImei(imei(v)); return; }
+              search(v);
+            }} />
           </label>
           <div className="asset-tools">
-            <details>
+            <details open>
               <summary>Find by IMEI</summary>
               <form onSubmit={findIMEI}>
                 <input required autoComplete="off" aria-label="Full IMEI" name="lookup" inputMode="numeric" maxLength={22}
