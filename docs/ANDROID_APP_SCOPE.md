@@ -15,6 +15,9 @@ Small native Kotlin app (not a web wrapper): one screen, one foreground service.
 5. **Resilience:** restart after reboot (only if sharing was on), stop cleanly on HTTP 403 (device revoked or deactivated), prompt to exempt the app from battery optimisation, guide for Tecno/Infinix/Xiaomi/Samsung background limits.
 6. **Stop / end shift:** user can stop sharing in the app. The "close sharing after logging" feature planned for later plugs in here.
 
+## IMEI verification (managed phones)
+On company-owned phones enrolled as device owner (Android Enterprise / QR provisioning), the app can read the real IMEI and send it with each report. The server compares its fingerprint with the registered asset, so **Find by IMEI** becomes verified instead of trusted at enrolment. Ordinary personal phones cannot expose IMEI to apps (Android 10+). See `IMEI_TRACKING_OPTIONS.md`.
+
 ## Server changes
 - `assetlinks.json` for App Links.
 - Optional batch report endpoint and a `config` response (reporting interval) so intervals can change without a new app.
