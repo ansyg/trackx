@@ -1,8 +1,8 @@
-# TrackerX Enterprise | IMEI and location guide
+# BillSoft Device Tracking | IMEI and location guide
 
 **BillSoft · Operations and engineering · 19 December 2026**
 
-An International Mobile Equipment Identity (IMEI) identifies mobile equipment. TrackerX uses the number to retrieve a registered company asset. A location comes from a separate browser reading. An exact IMEI match can therefore be correct even when the map has no current position.
+An International Mobile Equipment Identity (IMEI) identifies mobile equipment. BillSoft uses the number to retrieve a registered company asset. A location comes from a separate browser reading. An exact IMEI match can therefore be correct even when the map has no current position.
 
 ## 1. Choose the right action
 
@@ -13,7 +13,7 @@ An International Mobile Equipment Identity (IMEI) identifies mobile equipment. T
 | Where is that device now? | Open its card and check the report time, accuracy and status | A fresh position only if the paired device sent one. |
 | How far is it from the assigned office? | Select the device → **Both** | Straight-line distance between the saved pin and the current or last known report. |
 | How do I resume sending a location? | On the enrolled phone open [Device sharing](https://trackx-kappa.vercel.app/?device) in the paired browser and select **Allow and start sharing** | A successful upload displays **Shared at** and the accuracy. |
-| Is a handset reported stolen to a carrier? | Contact the carrier or use an authorized device status service | TrackerX recovery labels are internal records only. |
+| Is a handset reported stolen to a carrier? | Contact the carrier or use an authorized device status service | BillSoft recovery labels are internal records only. |
 
 **Dar es Salaam to Dodoma example.** A manager registers a phone at the Dar office and flies to Dodoma. The blue pin stays in Dar because it represents the assigned office. The manager can see a purple marker in Dodoma by selecting **Show my location** on the phone. The registered phone moves on the fleet map only after its paired browser reports from Dodoma. If the phone stayed in Dar, the two locations should differ. Editing the office coordinates to follow a traveller would invalidate the distance check.
 
@@ -110,7 +110,7 @@ The Next.js application uses PostgreSQL. Existing records do not require an IMEI
 - The server receives full digits during submission and lookup. The IMEI columns retain only the fingerprint and suffix. Never put full digits in labels, notes, URLs, analytics or request logs. The masked display cannot recover the original number.
 - The server uses the existing AUTH_SECRET with an IMEI-specific prefix. Secret rotation changes the fingerprints. Plan controlled re-entry and reconciliation of all slots. Until that is done, old lookups and duplicate detection against earlier fingerprints may fail. Keep backups and the approved inventory separate.
 - The current deployment shares one registry across signed-in managers. All managers can manage assets. Separate company boundaries and fine-grained roles would require additional work.
-- TrackerX stores the latest fix rather than a movement history. The default fix retention threshold is 24 hours, configurable via FIX_RETENTION_HOURS. Audit cleanup uses 90 days. Cleanup runs during eligible manager requests, so these thresholds do not guarantee deletion at an exact time.
+- BillSoft stores the latest fix rather than a movement history. The default fix retention threshold is 24 hours, configurable via FIX_RETENTION_HOURS. Audit cleanup uses 90 days. Cleanup runs during eligible manager requests, so these thresholds do not guarantee deletion at an exact time.
 
 ### API contract
 

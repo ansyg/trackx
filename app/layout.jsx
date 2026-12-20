@@ -3,10 +3,10 @@ import "./style.css";
 import { Manrope } from "next/font/google";
 const font = Manrope({ subsets: ["latin"], display: "swap" });
 export const metadata = {
-  title: "BillSoft • TrackerX Enterprise",
+  title: "BillSoft Device Tracking",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
-  appleWebApp: { capable: true, title: "TrackerX", statusBarStyle: "black-translucent" },
+  appleWebApp: { capable: true, title: "BillSoft", statusBarStyle: "black-translucent" },
 };
 export const viewport = { width: "device-width", initialScale: 1, themeColor: "#0a7c6c" };
 export default function Layout({ children }) {

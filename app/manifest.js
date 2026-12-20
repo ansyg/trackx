@@ -1,7 +1,7 @@
 export default function manifest() {
   return {
-    name: "TrackerX Enterprise · BillSoft",
-    short_name: "TrackerX",
+    name: "BillSoft Device Tracking",
+    short_name: "BillSoft",
     description: "Share your work location with your company manager.",
     start_url: "/?device",
     scope: "/",

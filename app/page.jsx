@@ -5,7 +5,7 @@ import OpenMap from "./OpenMap";
 import Script from "next/script";
 import { zone, livePoint, reportedPoint, mapPoints, distanceText, distanceFromZone } from "./zone.mjs";
 function locate() {
-  if (!window.isSecureContext) return Promise.reject(new Error("Open TrackerX over HTTPS to use location."));
+  if (!window.isSecureContext) return Promise.reject(new Error("Open BillSoft over HTTPS to use location."));
   if (!navigator.geolocation) return Promise.reject(new Error("Open this page in a browser with location support."));
   return new Promise((resolve, reject) => {
     navigator.geolocation.getCurrentPosition(resolve, e => {
@@ -53,7 +53,7 @@ function Reporter() {
   }
   useEffect(() => {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
-    // Already agreed on this phone? Resume by itself when TrackerX is opened again.
+    // Already agreed on this phone? Resume by itself when BillSoft is opened again.
     if (!location.hash && localStorage.device) start();
     const refresh = () => {
       if (!document.hidden && navigator.onLine) {
@@ -93,7 +93,7 @@ function Reporter() {
           const pos = await locate();
           if (running.current !== session) break;
           const { latitude: lat, longitude: lng, accuracy } = pos.coords;
-          set("Location found · sending to TrackerX…");
+          set("Location found · sending to BillSoft…");
           await api("report", credential, {
             lat,
             lng,
@@ -156,7 +156,7 @@ function Reporter() {
         <div className={"pulse" + (on && confirmed ? " live" : "")}>
           <Icon d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Zm0-9.2a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6Z" />
         </div>
-        <span className="eyebrow">TrackerX Enterprise · a BillSoft product</span>
+        <span className="eyebrow">BillSoft Device Tracking</span>
         <h1>{on ? (confirmed ? "Sharing your location" : "Waiting for a report") : "Share this location?"}</h1>
         <p className="lead">
           Your company manager can see this device’s latest coordinates,
@@ -375,7 +375,7 @@ function Modal({ onClose, label, children }) {
 }
 function Mark() {
   return (
-    <p className="tm">TrackerX Enterprise by BillSoft. © {new Date().getFullYear()} BillSoft. All rights reserved.</p>
+    <p className="tm">BillSoft Device Tracking. © {new Date().getFullYear()} BillSoft. All rights reserved.</p>
   );
 }
 function Auth({ onDone }) {
@@ -418,7 +418,7 @@ function Auth({ onDone }) {
   const titles = {
     signin: ["Welcome back", "Sign in to manage devices and permitted areas."],
     forgot: ["Forgot your password?", "Enter your email and we’ll send you a secure link to set a new one."],
-    sent: ["Check your inbox", "If that email belongs to a TrackerX Enterprise account, a reset link is on its way. It expires in 1 hour."],
+    sent: ["Check your inbox", "If that email belongs to a BillSoft Device Tracking account, a reset link is on its way. It expires in 1 hour."],
     reset: ["Choose a password", "Use at least 10 characters. You’ll be signed in right after."],
   }[mode];
   const pw = (name, label, auto) => (
@@ -437,8 +437,8 @@ function Auth({ onDone }) {
       <section className="brandpane">
         <div className="gridbg" aria-hidden="true" />
         <div className="brandtop">
-          <img src="/icon.svg" width="42" height="42" alt="" />
-          <b>Tracker<span className="xmark">X</span></b><span className="edition">Enterprise</span>
+          <img src="/billsoft-mark.png" width="42" height="42" alt="" />
+          <b>BillSoft</b><span className="edition">Device Tracking</span>
         </div>
         <div className="brandmid">
           <svg className="route-art" viewBox="0 0 520 205" aria-hidden="true">
@@ -461,7 +461,7 @@ function Auth({ onDone }) {
       </section>
       <section className="formpane">
         <div className="formbox">
-          <div className="mobileonly mobilebrand"><img src="/icon.svg" alt="" width="44" height="44"/> TrackerX Enterprise</div>
+          <div className="mobileonly mobilebrand"><img src="/billsoft-mark.png" alt="" width="44" height="44"/> BillSoft Device Tracking</div>
           {mode === "sent" ? (
             <>
               <div className="okring"><Icon d={I.mail} size={26} /></div>
@@ -799,10 +799,10 @@ export default function Home() {
     <div className="app">
       <header className="appbar">
         <div className="brand">
-          <img src="/icon.svg" width="36" height="36" alt="" />
+          <img src="/billsoft-mark.png" width="36" height="36" alt="" />
           <div className="brandtext">
-            <h1>Tracker<span className="xmark">X</span></h1>
-            <span className="eyebrow">Enterprise</span>
+            <h1>BillSoft</h1>
+            <span className="eyebrow">Device Tracking</span>
           </div>
         </div>
         <label className="search appsearch">
