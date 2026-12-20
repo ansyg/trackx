@@ -17,6 +17,7 @@ export default function OpenMap({ rows, selected, pick, colors, place, view, min
       }).on("tileerror", () => { if (!disposed) setUnavailable(true); })
         .on("tileload", () => { if (!disposed) setUnavailable(false); })
         .addTo(map);
+      new ResizeObserver(() => map.invalidateSize()).observe(ref.current);
       set({ map, L });
     });
     return () => {

@@ -3,7 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { fields, states, imei } from "../lib/assets.mjs";
 import OpenMap from "./OpenMap";
 import Script from "next/script";
-import { zone, livePoint, reportedPoint, mapPoints, distanceText } from "./zone.mjs";
+import { zone, livePoint, reportedPoint, mapPoints, distanceText, distanceFromZone } from "./zone.mjs";
 function locate() {
   if (!window.isSecureContext) return Promise.reject(new Error("Open TrackerX over HTTPS to use location."));
   if (!navigator.geolocation) return Promise.reject(new Error("Open this page in a browser with location support."));
@@ -205,6 +205,8 @@ const I = {
   target: "M12 22v-4M12 6V2M2 12h4M18 12h4M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z",
   chat: "M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3 20.5l1.6-5.4A8.4 8.4 0 1 1 21 11.5Z",
   close: "M18 6 6 18M6 6l12 12",
+  log: "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M9 5h6M9 12h6M9 16h4",
+  download: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3",
   power: "M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0",
   mail: "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm18 2-10 7L2 6",
   shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z",
@@ -344,6 +346,20 @@ function MailCheck() {
       }}>{busy ? "Sending…" : "Send test"}</button>
     </div>
   );
+}
+const ACTIONS = { add: "Device registered", edit: "Device edited", delete: "Device removed", renew: "Pairing link replaced", "activate-device": "Device activated", "deactivate-device": "Device deactivated", adduser: "Manager invited", deluser: "Account removed", "activate-user": "Account activated", "deactivate-user": "Account deactivated", passwd: "Password changed", "password-set": "Password set", lookup: "IMEI lookup" };
+const actionLabel = (a) => ACTIONS[a] || a;
+function exportCsv(rows) {
+  const cols = ["label", "phone", "wa", "active", "radius", "lat0", "lng0", "lat", "lng", "accuracy", "seen"];
+  const cell = (v) => { v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const csv = [cols.concat(["status", "distance_m"]).join(",")]
+    .concat(rows.map((d) => cols.map((c) => cell(d[c])).concat([cell(zone(d)), cell(distanceFromZone(d) == null ? "" : Math.round(distanceFromZone(d)))]).join(",")))
+    .join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = "devices-" + new Date().toISOString().slice(0, 10) + ".csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
 }
 function Mark() {
   return (
@@ -564,7 +580,8 @@ export default function Home() {
     [inviteTo, setInviteTo] = useState(""),
     [me, setMe] = useState(null),
     [team, setTeam] = useState(null),
-    [users, setUsers] = useState([]);
+    [users, setUsers] = useState([]),
+    [activity, setActivity] = useState(null);
   const form = useRef();
   function place(lat, lng) {
     if (!form.current) return;
@@ -717,6 +734,16 @@ export default function Home() {
             }}>
               <Icon d={I.team} />
             </button>
+            <button className={"iconbtn" + (activity ? " on" : "")} title="Activity log" aria-label="Activity log" onClick={async () => {
+              if (activity) return setActivity(null);
+              setActivity([]);
+              try { setActivity(await api("audit", "x")); } catch (e) { warn(e.message); setActivity(null); }
+            }}>
+              <Icon d={I.log} />
+            </button>
+            <button className="iconbtn" title="Export devices (CSV)" aria-label="Export devices as CSV" onClick={() => exportCsv(rows)}>
+              <Icon d={I.download} />
+            </button>
             <button className="iconbtn" title="Sign out" aria-label="Sign out" onClick={() => api("logout", "x").finally(() => location.reload())}>
               <Icon d={I.out} />
             </button>
@@ -725,6 +752,25 @@ export default function Home() {
         <div className="body">
           <div className="fleet-heading"><div><span className="eyebrow">Overview</span><h2>Device fleet</h2></div>
           <span className="operator" title={me?.email}>{me?.name || me?.email}</span></div>
+          {activity && (
+            <section className="panel">
+              <div className="panelhead">
+                <b>Activity log</b>
+                <button className="iconbtn sm" aria-label="Close" onClick={() => setActivity(null)}><Icon d={I.close} size={16} /></button>
+              </div>
+              {!activity.length && <p className="hint">No activity recorded yet.</p>}
+              <ul className="activity">
+                {activity.slice(0, 40).map((a, i) => (
+                  <li key={i}>
+                    <span className="when">{new Date(a.at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
+                    <span className="what"><b>{actionLabel(a.action)}</b>{a.target ? " · " + a.target : ""}</span>
+                    <span className="who2">{a.actor}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="hint">Showing the latest {Math.min(40, activity.length)}. Entries are kept for 90 days.</p>
+            </section>
+          )}
           {team && (
             <section className="panel">
               <div className="panelhead">
@@ -903,8 +949,9 @@ export default function Home() {
                         <b>{d.label}</b>
                         {d.asset?.assetTag && <small>{d.asset.assetTag}</small>}
                         {d.asset?.recovery && d.asset.recovery !== "Normal" && <strong className="asset-flag">{d.asset.recovery}</strong>}
-                        {reportedPoint(d) && <small>{distanceText(d)} from pin{livePoint(d) ? "" : " · last known"}</small>}
-                        <small>{d.seen ? (z === "Stale" ? "Last known · " : "Updated ") + ago(d.seen) : "No location reported"}</small>
+                        <small>{reportedPoint(d)
+                          ? distanceText(d) + " from pin · " + (livePoint(d) ? "updated " : "last known ") + ago(d.seen)
+                          : "No location reported"}</small>
                       </span>
                       <span className={"badge " + (tone[z] || "idle")}>{z}</span>
                     </button>
@@ -969,9 +1016,15 @@ export default function Home() {
               );
             })}
           </ul>
-          <p className="legend">
-            <span className="dot ok" /> Inside <span className="dot bad" /> Outside <span className="dot warn" /> Uncertain <span className="dot idle" /> No recent fix / inactive. Blue pins mark saved locations. Grey dots show last known reports after 90 seconds.
-          </p>
+          <div className="legend">
+            <div className="legend-items">
+              <span><i className="dot ok" /> Inside</span>
+              <span><i className="dot bad" /> Outside</span>
+              <span><i className="dot warn" /> Uncertain</span>
+              <span><i className="dot idle" /> No recent fix</span>
+            </div>
+            <p>Blue pins mark saved locations. Grey dots show last known reports after 90 seconds.</p>
+          </div>
           <Mark />
         </div>
       </aside>
