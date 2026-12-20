@@ -4,7 +4,7 @@ TrackerX reads enrolled phones from Hexnode (API v1) and matches them to registe
 
 ## Set up
 1. Hexnode portal: Admin > API, create an API key.
-2. Vercel env (Production): `HEXNODE_PORTAL` (portal name, before `.hexnodemdm.com`) and `HEXNODE_API_KEY` (mark sensitive). EU cloud: also `HEXNODE_DOMAIN=hexnodemdm.eu`.
+2. Vercel env (Production): `HEXNODE_PORTAL` (portal name, before `.hexnodemdm.com`) and `HEXNODE_API_KEY` (mark sensitive). EU cloud: also `HEXNODE_DOMAIN=hexnodemdm.eu`. Portals shaped like `billsoft.uem.hexnode.com`: `HEXNODE_PORTAL=billsoft` and `HEXNODE_DOMAIN=uem.hexnode.com`.
 3. Redeploy. A sync button appears in the top bar; the console also syncs on sign-in and every 5 minutes while open.
 
 ## How it works
