@@ -193,6 +193,7 @@ function Icon({ d, size = 18 }) {
   );
 }
 const I = {
+  sync: "M21 12a9 9 0 0 1-15.5 6.2M3 12A9 9 0 0 1 18.5 5.8M18.5 2v4h-4M5.5 22v-4h4",
   pin: "M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Zm0-9.2a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6Z",
   plus: "M12 5v14M5 12h14",
   search: "m21 21-4.3-4.3M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z",
@@ -597,7 +598,9 @@ export default function Home() {
     [me, setMe] = useState(null),
     [team, setTeam] = useState(null),
     [users, setUsers] = useState([]),
-    [activity, setActivity] = useState(null);
+    [activity, setActivity] = useState(null),
+    [mdm, setMdm] = useState(false),
+    [syncing, setSyncing] = useState(false);
   const form = useRef();
   function place(lat, lng) {
     if (!form.current) return;
@@ -626,12 +629,22 @@ export default function Home() {
     pick(id);
     requestAnimationFrame(() => document.querySelector(".card2.active")?.scrollIntoView({block:"nearest"}));
   }
+  async function syncMdm(quiet) {
+    setSyncing(true);
+    try {
+      const r = await api("mdmsync", "x");
+      save(await api("list", "x"));
+      if (!quiet) notify(r.updated ? r.updated + " device location" + (r.updated > 1 ? "s" : "") + " updated from Hexnode" : r.matched ? "Hexnode synced · no newer locations" : "Hexnode synced · no registered IMEIs matched (" + r.total + " phones read)");
+    } catch (e) { if (!quiet) warn(e.message); }
+    finally { setSyncing(false); }
+  }
   async function enter() {
     const r = await api("session", "x");
     if (r.ok) {
       setMe(r.user);
       save(await api("list", "x"));
       login("x");
+      api("mdmstatus", "x").then((m) => { if (m.configured) { setMdm(true); syncMdm(true); } }).catch(() => {});
     }
   }
   useEffect(() => {
@@ -640,6 +653,11 @@ export default function Home() {
     if (dev) return setChecking(false);
     enter().catch(() => {}).finally(() => setChecking(false));
   }, []);
+  useEffect(() => {
+    if (!mdm) return;
+    const t = setInterval(() => syncMdm(true), 5 * 60 * 1000);
+    return () => clearInterval(t);
+  }, [mdm]);
   useEffect(() => {
     if (!key) return;
     let alive = true;
@@ -828,6 +846,7 @@ export default function Home() {
             setActivity([]);
             try { setActivity(await api("audit", "x")); } catch (e) { warn(e.message); setActivity(null); }
           }}><Icon d={I.log} /></button>
+          {mdm && <button className={"iconbtn" + (syncing ? " on" : "")} title="Sync locations from Hexnode MDM" aria-label="Sync from Hexnode" disabled={syncing} onClick={() => syncMdm(false)}><Icon d={I.sync} /></button>}
           <button className="iconbtn" title="Export devices (CSV)" aria-label="Export devices as CSV" onClick={() => exportCsv(rows)}><Icon d={I.download} /></button>
           <span className="divider" />
           <div className="usermenu" title={me?.email}>
@@ -890,7 +909,7 @@ export default function Home() {
                         {d.asset?.assetTag && <small>{d.asset.assetTag}</small>}
                         {d.asset?.recovery && d.asset.recovery !== "Normal" && <strong className="asset-flag">{d.asset.recovery}</strong>}
                         <small>{reportedPoint(d)
-                          ? distanceText(d) + " from pin · " + (livePoint(d) ? "updated " : "last known ") + ago(d.seen)
+                          ? distanceText(d) + " from pin · " + (d.source === "mdm" ? "via MDM · " : "") + (livePoint(d) ? "updated " : "last known ") + ago(d.seen)
                           : "No location reported"}</small>
                       </span>
                       <span className={"badge " + (tone[z] || "idle")}>{z}</span>

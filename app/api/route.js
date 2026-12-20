@@ -1,3 +1,4 @@
+import { hexnodeConfigured, readHexnode } from "../../lib/hexnode.js";
 import { fields, states, imei } from "../../lib/assets.mjs";
 import postgres from "postgres";
 import { trySendEmail, emailSettings } from "../../lib/mailer.js";
@@ -80,6 +81,7 @@ create table if not exists fleet_hits(
  bucket text not null, window_start bigint not null, n int not null default 0,
  primary key(bucket, window_start)
 );
+alter table fleet_devices add column if not exists source text not null default 'device';
 alter table fleet_devices add column if not exists asset jsonb not null default '{}'::jsonb;
 create unique index if not exists fleet_asset_tag on fleet_devices(lower(asset->>'assetTag'))
  where coalesce(asset->>'assetTag','') <> '';
@@ -294,9 +296,32 @@ export async function POST(req) {
       await log("imei lookup", match?.device_id || "no match");
       return reply({ id: match?.device_id || null });
     }
+    if (action === "mdmstatus") return reply({ configured: hexnodeConfigured(), provider: "Hexnode" });
+    if (action === "mdmsync") {
+      if (!hexnodeConfigured()) return fail("Hexnode is not connected. Add HEXNODE_PORTAL and HEXNODE_API_KEY.");
+      if (await limited("mdm:" + me.id, "mail")) return fail("Sync was just run. Try again in a minute.", 429);
+      let phones;
+      try { phones = await readHexnode(); } catch (e) { return fail(e.message, 502); }
+      let matched = 0, updated = 0;
+      for (const p of phones) {
+        for (const d of p.imeis) {
+          const [hit] = await sql`select device_id from fleet_imei where fingerprint=${fingerprint(d)}`;
+          if (!hit) continue;
+          matched++;
+          if (p.fix) {
+            const r = await sql`update fleet_devices set lat=${p.fix.lat},lng=${p.fix.lng},accuracy=0,seen=to_timestamp(${p.fix.time}::double precision/1000),source='mdm'
+              where id=${hit.device_id} and active and (seen is null or seen < to_timestamp(${p.fix.time}::double precision/1000)) returning id`;
+            updated += r.length;
+          }
+          break;
+        }
+      }
+      await log("mdm-sync", `${phones.length} in Hexnode, ${matched} matched, ${updated} updated`);
+      return reply({ total: phones.length, matched, updated, unmatched: phones.filter((p) => p.imeis.length).length - matched });
+    }
     if (action === "list")
       return reply(
-        await sql`select id,label,phone,wa,lat0,lng0,radius,paired,active,lat,lng,accuracy,seen,asset,
+        await sql`select id,label,phone,wa,lat0,lng0,radius,paired,active,lat,lng,accuracy,seen,asset,source,
           (select suffix from fleet_imei where device_id=d.id and slot=1) as suffix1,
           (select suffix from fleet_imei where device_id=d.id and slot=2) as suffix2
           from fleet_devices d order by label`,
@@ -378,7 +403,7 @@ export async function POST(req) {
       Number.isFinite(time) && Math.abs(Date.now() - time) < 60000
     ) {
       const rows =
-        await sql`update fleet_devices set lat=${lat},lng=${lng},accuracy=${accuracy},seen=to_timestamp(${time}::double precision/1000)
+        await sql`update fleet_devices set lat=${lat},lng=${lng},accuracy=${accuracy},seen=to_timestamp(${time}::double precision/1000),source='device'
           where secret=${digest} and paired and active
           and (seen is null or seen <= to_timestamp(${time}::double precision/1000)) returning id`;
       if (rows.length) return reply({});
