@@ -361,6 +361,18 @@ function exportCsv(rows) {
   a.click();
   URL.revokeObjectURL(a.href);
 }
+function Modal({ onClose, label, children }) {
+  useEffect(() => {
+    const k = (e) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", k);
+    return () => document.removeEventListener("keydown", k);
+  }, []);
+  return (
+    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={label}>{children}</div>
+    </div>
+  );
+}
 function Mark() {
   return (
     <p className="tm">TrackerX Enterprise by BillSoft. © {new Date().getFullYear()} BillSoft. All rights reserved.</p>
@@ -719,45 +731,256 @@ export default function Home() {
     "?text=" +
     encodeURIComponent("Hello, please open this private link on your phone to share your work location: " + invite);
   const refreshUsers = async () => setUsers(await api("users", "x"));
+  const hasDrawer = Boolean(add || chosen);
+  const detailUi = chosen && !add ? (() => { const d = chosen, z = zone(d); return (
+    <aside className="drawer" aria-label="Device details">
+      <header className="drawerhead">
+        <div>
+          <span className={"badge " + (tone[z] || "idle")}>{z}</span>
+          <h2>{d.label}</h2>
+          {d.asset?.assetTag && <small>{d.asset.assetTag}</small>}
+        </div>
+        <button className="iconbtn sm" aria-label="Close details" onClick={() => pick("")}><Icon d={I.close} size={18} /></button>
+      </header>
+      <div className="detail">
+                      <div className="locations">
+                        <b>{reportedPoint(d) ? distanceText(d) + " from registered pin" : "Registered location"}</b>
+                        <small>{reportedPoint(d) ? (livePoint(d) ? "Straight-line distance · latest report" : "Straight-line distance · last known only") : "Waiting for a device report"}</small>
+                        <a target="_blank" rel="noreferrer" href={"https://www.google.com/maps/search/?api=1&query="+d.lat0+","+d.lng0}>
+                          <span className="pin-key"/> Saved pin · View on Maps ↗
+                        </a>
+                        <small>{d.lat0.toFixed(5)}, {d.lng0.toFixed(5)}</small>
+                        {reportedPoint(d) && <a target="_blank" rel="noreferrer" href={"https://www.google.com/maps/search/?api=1&query="+d.lat+","+d.lng}>
+                          <span className="report-key" style={{background:colors[z] || "#667589"}}/> {livePoint(d) ? "Current" : "Last known"} · View on Maps ↗
+                        </a>}
+                      </div>
+                      {!livePoint(d) && d.active && <p role="status">{d.paired ? "No current location. Open /?device in the paired browser, allow location and start sharing." : "Open the invitation on the device to start sharing. The saved zone is only a boundary."}</p>}
+                      <dl>
+                        {Object.entries(fields).map(([name,title]) => d.asset?.[name] &&
+                          <div key={name}><dt>{title}</dt><dd>{d.asset[name]}</dd></div>)}
+                        {[1,2].map(slot => d["suffix"+slot] && <div key={slot}><dt>IMEI {slot}</dt><dd>•••• {d["suffix"+slot]}</dd></div>)}
+                        <div><dt>Recovery</dt><dd>{d.asset?.recovery || "Normal"}</dd></div>
+                        <div><dt>Phone</dt><dd>{d.phone}</dd></div>
+                        <div><dt>WhatsApp</dt><dd>{d.wa}</dd></div>
+                        <div><dt>Zone</dt><dd>{d.radius} m</dd></div>
+                        <div><dt>Status</dt><dd>{d.active ? "Active" : "Deactivated"}</dd></div>
+                        {d.seen && <div><dt>Accuracy</dt><dd>±{Math.round(d.accuracy)} m</dd></div>}
+                        {d.seen && <div className="wide"><dt>{z === "Stale" ? "Last known · not current" : "Latest report"}</dt><dd>{new Date(d.seen).toLocaleString()}<br />{d.lat.toFixed(5)}, {d.lng.toFixed(5)}</dd></div>}
+                      </dl>
+                      <div className="actions">
+                        <button className="btn ghost sm" onClick={() => { edit(d); show(true); link(""); scrollTop(); }}>
+                          <Icon d={I.edit} size={16} /> Edit
+                        </button>
+                        <button className="btn ghost sm" onClick={async () => {
+                          if (!confirm("Disconnect this device, clear its last position and issue a new link?")) return;
+                          try {
+                            const result = await api("renew", key, { id: d.id });
+                            copy(false);
+                            link(location.origin + "/?device#" + result.invite);
+                            setInviteTo(d.wa);
+                            show(false);
+                            save(await api("list", key));
+                            scrollTop();
+                          } catch (e) { warn(e.message); }
+                        }}>
+                          <Icon d={I.link} size={16} /> New link
+                        </button>
+                        <button className="btn danger sm" onClick={async () => {
+                          if (confirm("Revoke this device and erase its record?"))
+                            try { await api("delete", key, { id: d.id }); pick(""); save(await api("list", key)); notify("Device removed"); } catch (e) { warn(e.message); }
+                        }}>
+                          <Icon d={I.trash} size={16} /> Remove
+                        </button>
+                      </div>
+                    </div>
+    </aside>
+  ); })() : null;
   return (
-    <main>
-      <aside>
-        <header className="top">
-          <div className="brand">
-            <img src="/icon.svg" width="42" height="42" alt="" />
-            <div>
-              <h1>Tracker<span className="xmark">X</span></h1>
-              <span className="eyebrow">Enterprise</span>
+    <div className="app">
+      <header className="appbar">
+        <div className="brand">
+          <img src="/icon.svg" width="36" height="36" alt="" />
+          <div className="brandtext">
+            <h1>Tracker<span className="xmark">X</span></h1>
+            <span className="eyebrow">Enterprise</span>
+          </div>
+        </div>
+        <label className="search appsearch">
+          <Icon d={I.search} />
+          <input placeholder="Search devices, or paste a full IMEI to locate it" value={q} onChange={(e) => {
+            setMatch("");
+            const v = e.target.value;
+            if (/^[\d\s-]{15,22}$/.test(v) && imei(v)) { lookupImei(imei(v)); return; }
+            search(v);
+          }} />
+        </label>
+        <div className="appactions">
+          <button className="btn primary sm" onClick={() => { edit(null); show(!add); link(""); pick(""); }}>
+            <Icon d={add ? I.close : I.plus} size={16} /><span>{add ? "Cancel" : "Register device"}</span>
+          </button>
+          <button className={"iconbtn" + (team ? " on" : "")} title="Team" aria-label="Team" onClick={async () => {
+            if (team) return setTeam(null);
+            setTeam(true);
+            try { await refreshUsers(); } catch (e) { warn(e.message); }
+          }}><Icon d={I.team} /></button>
+          <button className={"iconbtn" + (activity ? " on" : "")} title="Activity log" aria-label="Activity log" onClick={async () => {
+            if (activity) return setActivity(null);
+            setActivity([]);
+            try { setActivity(await api("audit", "x")); } catch (e) { warn(e.message); setActivity(null); }
+          }}><Icon d={I.log} /></button>
+          <button className="iconbtn" title="Export devices (CSV)" aria-label="Export devices as CSV" onClick={() => exportCsv(rows)}><Icon d={I.download} /></button>
+          <span className="divider" />
+          <div className="usermenu" title={me?.email}>
+            <span className="avatar">{(me?.name || me?.email || "?").trim()[0]?.toUpperCase()}</span>
+            <span className="uname">{me?.name || me?.email}</span>
+          </div>
+          <button className="iconbtn" title="Sign out" aria-label="Sign out" onClick={() => api("logout", "x").finally(() => location.reload())}><Icon d={I.out} /></button>
+        </div>
+      </header>
+      {error && <div className="banner" role="alert">{error}<button aria-label="Dismiss" onClick={() => warn("")}><Icon d={I.close} size={14} /></button></div>}
+      <div className={"workspace" + (hasDrawer ? " has-drawer" : "")}>
+        <section className="listpane">
+          <div className="stats">
+            {stats.map(([name, n, f, t]) => (
+              <button key={name} className={"stat " + t + (filter === f && f !== "All" ? " on" : "")} onClick={() => choose(f === filter ? "All" : f)}>
+                <b>{n}</b>
+                <span>{name}</span>
+              </button>
+            ))}
+          </div>
+          <form className="imeibox" onSubmit={findIMEI}>
+            <Icon d={I.target} size={17} />
+            <input required autoComplete="off" aria-label="Full IMEI" name="lookup" inputMode="numeric" maxLength={22}
+              onInput={e=>e.target.setCustomValidity("")} placeholder="Locate by IMEI · 15 digits" />
+            <button className="btn sm">Locate</button>
+          </form>
+          {match && <button className="matchbar" onClick={()=>{setMatch("");pick("")}}>
+            {match === "missing" ? "IMEI not registered" : "Exact IMEI result"} <span>Clear ×</span>
+          </button>}
+          <div className="filterrow">
+            <div className="chips" role="tablist" aria-label="Filter by status">
+            {STATUSES.map((v) => (
+              <button key={v} className={"chip" + (filter === v ? " on" : "")} onClick={() => choose(v)}>{v} <em>{count(v)}</em></button>
+            ))}
+          </div>
+            <select aria-label="Recovery filter" value={recovery} onChange={e=>setRecovery(e.target.value)}>
+              <option value="All">All assets</option>
+              {states.map(state => <option key={state}>{state}</option>)}
+            </select>
+          </div>
+          <div className="listscroll">
+            {!filtered.length && (
+            <div className="empty">
+              <div className="logo"><Icon d={I.pin} size={22} /></div>
+              <b>{rows.length ? "No matching devices" : "No devices yet"}</b>
+              <p>{rows.length ? "Try a different search or filter." : "Register your first company device to start seeing it on the map."}</p>
             </div>
+          )}
+            <ul className="list">
+            {filtered.map((d) => {
+              const z = zone(d),
+                open = selected === d.id;
+              return (
+                <li key={d.id} className={"card2" + (open ? " active" : "") + (d.active ? "" : " off")}>
+                  <div className="rowwrap">
+                    <button className="row" onClick={() => pick(open ? "" : d.id)} aria-expanded={open}>
+                      <span className={"dot " + (tone[z] || "idle")} />
+                      <span className="who">
+                        <b>{d.label}</b>
+                        {d.asset?.assetTag && <small>{d.asset.assetTag}</small>}
+                        {d.asset?.recovery && d.asset.recovery !== "Normal" && <strong className="asset-flag">{d.asset.recovery}</strong>}
+                        <small>{reportedPoint(d)
+                          ? distanceText(d) + " from pin · " + (livePoint(d) ? "updated " : "last known ") + ago(d.seen)
+                          : "No location reported"}</small>
+                      </span>
+                      <span className={"badge " + (tone[z] || "idle")}>{z}</span>
+                    </button>
+                    <button className={"switch" + (d.active ? " on" : "")} role="switch" aria-checked={d.active} aria-label={(d.active ? "Deactivate " : "Activate ") + d.label} title={d.active ? "Deactivate device" : "Activate device"} onClick={async () => {
+                      try { await api("setdevice", key, { id: d.id, active: !d.active }); save(await api("list", key)); notify(d.active ? d.label + " deactivated" : d.label + " activated"); } catch (e) { warn(e.message); }
+                    }}><i /></button>
+                  </div>
+                                  </li>
+              );
+            })}
+          </ul>
           </div>
-          <div className="topactions">
-            <button className={"iconbtn" + (team ? " on" : "")} title="Team" aria-label="Team" onClick={async () => {
-              if (team) return setTeam(null);
-              setTeam(true);
-              try { await refreshUsers(); } catch (e) { warn(e.message); }
-            }}>
-              <Icon d={I.team} />
-            </button>
-            <button className={"iconbtn" + (activity ? " on" : "")} title="Activity log" aria-label="Activity log" onClick={async () => {
-              if (activity) return setActivity(null);
-              setActivity([]);
-              try { setActivity(await api("audit", "x")); } catch (e) { warn(e.message); setActivity(null); }
-            }}>
-              <Icon d={I.log} />
-            </button>
-            <button className="iconbtn" title="Export devices (CSV)" aria-label="Export devices as CSV" onClick={() => exportCsv(rows)}>
-              <Icon d={I.download} />
-            </button>
-            <button className="iconbtn" title="Sign out" aria-label="Sign out" onClick={() => api("logout", "x").finally(() => location.reload())}>
-              <Icon d={I.out} />
-            </button>
+          <footer className="listfoot">
+            <div className="legend">
+            <div className="legend-items">
+              <span><i className="dot ok" /> Inside</span>
+              <span><i className="dot bad" /> Outside</span>
+              <span><i className="dot warn" /> Uncertain</span>
+              <span><i className="dot idle" /> No recent fix</span>
+            </div>
+            <p>Blue pins mark saved locations. Grey dots show last known reports after 90 seconds.</p>
           </div>
-        </header>
-        <div className="body">
-          <div className="fleet-heading"><div><span className="eyebrow">Overview</span><h2>Device fleet</h2></div>
-          <span className="operator" title={me?.email}>{me?.name || me?.email}</span></div>
-          {activity && (
-            <section className="panel">
+            <Mark />
+          </footer>
+        </section>
+        <div className="mapcol">
+<div className="map-frame">
+        <section className="my-position">
+            <button className="btn ghost sm" disabled={locating} onClick={findMe}>
+              <Icon d={I.target} size={17}/>{locating ? "Locating…" : mine ? "Refresh my location" : "Show my location"}
+            </button>
+            <div role="status">
+              {notice || (mine ? <>
+                <b>My location · ±{Math.round(mine.accuracy)} m</b>
+                <div>{mine.lat.toFixed(5)}, {mine.lng.toFixed(5)} · {new Date(mine.time).toLocaleTimeString()}</div>
+                {chosen && <div>{distanceText({...chosen,...mine,seen:new Date(mine.time).toISOString()})} from the selected saved pin</div>}
+                <button className="linkbtn" onClick={()=>setView({mode:"mine"})}>Centre on me</button>
+                <button className="linkbtn" onClick={()=>{setMine(null);setView({mode:"both"})}}>Hide</button>
+              </> : "Check this browser’s position without updating a fleet device.")}
+            </div>
+            {pairedHere && <a href="/?device" target="_blank" rel="noreferrer">Open location sharing for this paired browser ↗</a>}
+          </section>
+        <Atlas mine={mine} place={place} rows={filtered} selected={selected} pick={pickPin} view={view} />
+        {chosen && <div className="map-switch">
+          <button onClick={()=>setView({mode:"saved"})} aria-pressed={view.mode==="saved"}>Saved pin</button>
+          {reportedPoint(chosen) && <>
+            <button onClick={()=>setView({mode:"report"})} aria-pressed={view.mode==="report"}>{livePoint(chosen) ? "Current" : "Last known"}</button>
+            <button onClick={()=>setView({mode:"both"})} aria-pressed={view.mode==="both"}>Both · {distanceText(chosen)}</button>
+          </>}
+          <button aria-label="Show fleet" onClick={()=>pick("")}>×</button>
+        </div>}
+        <div className="map-summary"><span className="dot ok"/>{filtered.filter(d=>livePoint(d)).length} reporting <span>of {filtered.length} shown</span></div>
+      </div>
+        </div>
+        {add ? (
+          <aside className="drawer formdrawer" aria-label="Device form">
+            <div className="drawerscroll">
+              <form className="panel formpanel" ref={form} key={editing?.id || "new"} onSubmit={submit}>
+              <div className="panelhead"><b>{editing ? "Edit device" : "New device"}</b></div>
+              <fieldset>
+                <legend>Device</legend>
+                <label className="field"><span>Name</span><input name="label" required maxLength={60} placeholder="e.g. Sales phone" defaultValue={editing?.label} /></label>
+                <div className="row2">
+                  <label className="field"><span>Phone</span><input name="number" required placeholder="+255 7XX XXX XXX" defaultValue={editing?.phone} /></label>
+                  <label className="field"><span>WhatsApp <i>(optional)</i></span><input name="whatsapp" placeholder="Same as phone" defaultValue={editing?.wa} /></label>
+                </div>
+              </fieldset>
+              <AssetFields device={editing} />
+              <fieldset>
+                <legend>Allowed zone</legend>
+                <p className="hint">Click anywhere on the map to fill the centre, or use your current position.</p>
+                <div className="row2">
+                  <label className="field"><span>Latitude</span><input name="lat" type="number" step="any" required placeholder="-6.8165" defaultValue={editing?.lat0} /></label>
+                  <label className="field"><span>Longitude</span><input name="lng" type="number" step="any" required placeholder="39.2803" defaultValue={editing?.lng0} /></label>
+                </div>
+                <button type="button" className="btn ghost" onClick={() =>
+                  locate().then(p => place(p.coords.latitude, p.coords.longitude)).catch(e => warn(e.message))}>
+                  <Icon d={I.target} /> Use my current location
+                </button>
+                <label className="field"><span>Radius <i>(metres, 10–500000)</i></span><input name="radius" type="number" step={1} required defaultValue={editing?.radius ?? 200} /></label>
+              </fieldset>
+              <button className="btn" disabled={busy}>{busy ? "Saving…" : editing ? "Save changes" : "Create pairing link"}</button>
+            </form>
+            </div>
+          </aside>
+        ) : detailUi}
+      </div>
+      {activity && <Modal onClose={() => setActivity(null)} label="Activity log">
+        <section className="panel">
               <div className="panelhead">
                 <b>Activity log</b>
                 <button className="iconbtn sm" aria-label="Close" onClick={() => setActivity(null)}><Icon d={I.close} size={16} /></button>
@@ -774,9 +997,9 @@ export default function Home() {
               </ul>
               <p className="hint">Showing the latest {Math.min(40, activity.length)}. Entries are kept for 90 days.</p>
             </section>
-          )}
-          {team && (
-            <section className="panel">
+      </Modal>}
+      {team && <Modal onClose={() => setTeam(null)} label="Team accounts">
+        <section className="panel">
               <div className="panelhead">
                 <b>Team accounts</b>
                 <button className="iconbtn sm" aria-label="Close" onClick={() => setTeam(null)}><Icon d={I.close} size={16} /></button>
@@ -828,36 +1051,9 @@ export default function Home() {
                 <button className="btn ghost">Update password</button>
               </form>
             </section>
-          )}
-          <div className="stats">
-            {stats.map(([name, n, f, t]) => (
-              <button key={name} className={"stat " + t + (filter === f && f !== "All" ? " on" : "")} onClick={() => choose(f === filter ? "All" : f)}>
-                <b>{n}</b>
-                <span>{name}</span>
-              </button>
-            ))}
-          </div>
-          <section className="my-position">
-            <button className="btn ghost sm" disabled={locating} onClick={findMe}>
-              <Icon d={I.target} size={17}/>{locating ? "Locating…" : mine ? "Refresh my location" : "Show my location"}
-            </button>
-            <div role="status">
-              {notice || (mine ? <>
-                <b>My location · ±{Math.round(mine.accuracy)} m</b>
-                <div>{mine.lat.toFixed(5)}, {mine.lng.toFixed(5)} · {new Date(mine.time).toLocaleTimeString()}</div>
-                {chosen && <div>{distanceText({...chosen,...mine,seen:new Date(mine.time).toISOString()})} from the selected saved pin</div>}
-                <button className="linkbtn" onClick={()=>setView({mode:"mine"})}>Centre on me</button>
-                <button className="linkbtn" onClick={()=>{setMine(null);setView({mode:"both"})}}>Hide</button>
-              </> : "Check this browser’s position without updating a fleet device.")}
-            </div>
-            {pairedHere && <a href="/?device" target="_blank" rel="noreferrer">Open location sharing for this paired browser ↗</a>}
-          </section>
-          <button className="btn" onClick={() => { edit(null); show(!add); link(""); }}>
-            <Icon d={add ? I.close : I.plus} /> {add ? "Cancel" : "Register device"}
-          </button>
-          {error && <div className="alert" role="alert">{error}</div>}
-          {invite && (
-            <section className="panel invite">
+      </Modal>}
+      {invite && <Modal onClose={() => link("")} label="Pairing link">
+        <section className="panel invite">
               <div className="panelhead">
                 <b>Pairing link ready</b>
                 <button className="iconbtn sm" aria-label="Dismiss" onClick={() => link("")}><Icon d={I.close} size={16} /></button>
@@ -878,178 +1074,8 @@ export default function Home() {
                 )}
               </div>
             </section>
-          )}
-          {add && (
-            <form className="panel formpanel" ref={form} key={editing?.id || "new"} onSubmit={submit}>
-              <div className="panelhead"><b>{editing ? "Edit device" : "New device"}</b></div>
-              <fieldset>
-                <legend>Device</legend>
-                <label className="field"><span>Name</span><input name="label" required maxLength={60} placeholder="e.g. Sales phone" defaultValue={editing?.label} /></label>
-                <div className="row2">
-                  <label className="field"><span>Phone</span><input name="number" required placeholder="+255 7XX XXX XXX" defaultValue={editing?.phone} /></label>
-                  <label className="field"><span>WhatsApp <i>(optional)</i></span><input name="whatsapp" placeholder="Same as phone" defaultValue={editing?.wa} /></label>
-                </div>
-              </fieldset>
-              <AssetFields device={editing} />
-              <fieldset>
-                <legend>Allowed zone</legend>
-                <p className="hint">Click anywhere on the map to fill the centre, or use your current position.</p>
-                <div className="row2">
-                  <label className="field"><span>Latitude</span><input name="lat" type="number" step="any" required placeholder="-6.8165" defaultValue={editing?.lat0} /></label>
-                  <label className="field"><span>Longitude</span><input name="lng" type="number" step="any" required placeholder="39.2803" defaultValue={editing?.lng0} /></label>
-                </div>
-                <button type="button" className="btn ghost" onClick={() =>
-                  locate().then(p => place(p.coords.latitude, p.coords.longitude)).catch(e => warn(e.message))}>
-                  <Icon d={I.target} /> Use my current location
-                </button>
-                <label className="field"><span>Radius <i>(metres, 10–500000)</i></span><input name="radius" type="number" step={1} required defaultValue={editing?.radius ?? 200} /></label>
-              </fieldset>
-              <button className="btn" disabled={busy}>{busy ? "Saving…" : editing ? "Save changes" : "Create pairing link"}</button>
-            </form>
-          )}
-          <label className="search">
-            <Icon d={I.search} />
-            <input placeholder="Search, or paste a full IMEI to locate it" value={q} onChange={(e) => {
-              setMatch("");
-              const v = e.target.value;
-              if (/^[\d\s-]{15,22}$/.test(v) && imei(v)) { lookupImei(imei(v)); return; }
-              search(v);
-            }} />
-          </label>
-          <div className="asset-tools">
-            <details open>
-              <summary>Find by IMEI</summary>
-              <form onSubmit={findIMEI}>
-                <input required autoComplete="off" aria-label="Full IMEI" name="lookup" inputMode="numeric" maxLength={22}
-                  onInput={e=>e.target.setCustomValidity("")} placeholder="15 digits" />
-                <button className="btn sm">Find</button>
-              </form>
-            </details>
-            <select aria-label="Recovery filter" value={recovery} onChange={e=>setRecovery(e.target.value)}>
-              <option value="All">All assets</option>
-              {states.map(state => <option key={state}>{state}</option>)}
-            </select>
-          </div>
-          {match && <button className="btn ghost sm" onClick={()=>{setMatch("");pick("")}}>
-            {match === "missing" ? "IMEI not registered" : "Exact IMEI result"} · Clear
-          </button>}
-          <div className="chips" role="tablist" aria-label="Filter by status">
-            {STATUSES.map((v) => (
-              <button key={v} className={"chip" + (filter === v ? " on" : "")} onClick={() => choose(v)}>{v} <em>{count(v)}</em></button>
-            ))}
-          </div>
-          {!filtered.length && (
-            <div className="empty">
-              <div className="logo"><Icon d={I.pin} size={22} /></div>
-              <b>{rows.length ? "No matching devices" : "No devices yet"}</b>
-              <p>{rows.length ? "Try a different search or filter." : "Register your first company device to start seeing it on the map."}</p>
-            </div>
-          )}
-          <ul className="list">
-            {filtered.map((d) => {
-              const z = zone(d),
-                open = selected === d.id;
-              return (
-                <li key={d.id} className={"card2" + (open ? " active" : "") + (d.active ? "" : " off")}>
-                  <div className="rowwrap">
-                    <button className="row" onClick={() => pick(open ? "" : d.id)} aria-expanded={open}>
-                      <span className={"dot " + (tone[z] || "idle")} />
-                      <span className="who">
-                        <b>{d.label}</b>
-                        {d.asset?.assetTag && <small>{d.asset.assetTag}</small>}
-                        {d.asset?.recovery && d.asset.recovery !== "Normal" && <strong className="asset-flag">{d.asset.recovery}</strong>}
-                        <small>{reportedPoint(d)
-                          ? distanceText(d) + " from pin · " + (livePoint(d) ? "updated " : "last known ") + ago(d.seen)
-                          : "No location reported"}</small>
-                      </span>
-                      <span className={"badge " + (tone[z] || "idle")}>{z}</span>
-                    </button>
-                    <button className={"switch" + (d.active ? " on" : "")} role="switch" aria-checked={d.active} aria-label={(d.active ? "Deactivate " : "Activate ") + d.label} title={d.active ? "Deactivate device" : "Activate device"} onClick={async () => {
-                      try { await api("setdevice", key, { id: d.id, active: !d.active }); save(await api("list", key)); notify(d.active ? d.label + " deactivated" : d.label + " activated"); } catch (e) { warn(e.message); }
-                    }}><i /></button>
-                  </div>
-                  {open && (
-                    <div className="detail">
-                      <div className="locations">
-                        <b>{reportedPoint(d) ? distanceText(d) + " from registered pin" : "Registered location"}</b>
-                        <small>{reportedPoint(d) ? (livePoint(d) ? "Straight-line distance · latest report" : "Straight-line distance · last known only") : "Waiting for a device report"}</small>
-                        <a target="_blank" rel="noreferrer" href={"https://www.google.com/maps/search/?api=1&query="+d.lat0+","+d.lng0}>
-                          <span className="pin-key"/> Saved pin · View on Maps ↗
-                        </a>
-                        <small>{d.lat0.toFixed(5)}, {d.lng0.toFixed(5)}</small>
-                        {reportedPoint(d) && <a target="_blank" rel="noreferrer" href={"https://www.google.com/maps/search/?api=1&query="+d.lat+","+d.lng}>
-                          <span className="report-key" style={{background:colors[z] || "#667589"}}/> {livePoint(d) ? "Current" : "Last known"} · View on Maps ↗
-                        </a>}
-                      </div>
-                      {!livePoint(d) && d.active && <p role="status">{d.paired ? "No current location. Open /?device in the paired browser, allow location and start sharing." : "Open the invitation on the device to start sharing. The saved zone is only a boundary."}</p>}
-                      <dl>
-                        {Object.entries(fields).map(([name,title]) => d.asset?.[name] &&
-                          <div key={name}><dt>{title}</dt><dd>{d.asset[name]}</dd></div>)}
-                        {[1,2].map(slot => d["suffix"+slot] && <div key={slot}><dt>IMEI {slot}</dt><dd>•••• {d["suffix"+slot]}</dd></div>)}
-                        <div><dt>Recovery</dt><dd>{d.asset?.recovery || "Normal"}</dd></div>
-                        <div><dt>Phone</dt><dd>{d.phone}</dd></div>
-                        <div><dt>WhatsApp</dt><dd>{d.wa}</dd></div>
-                        <div><dt>Zone</dt><dd>{d.radius} m</dd></div>
-                        <div><dt>Status</dt><dd>{d.active ? "Active" : "Deactivated"}</dd></div>
-                        {d.seen && <div><dt>Accuracy</dt><dd>±{Math.round(d.accuracy)} m</dd></div>}
-                        {d.seen && <div className="wide"><dt>{z === "Stale" ? "Last known · not current" : "Latest report"}</dt><dd>{new Date(d.seen).toLocaleString()}<br />{d.lat.toFixed(5)}, {d.lng.toFixed(5)}</dd></div>}
-                      </dl>
-                      <div className="actions">
-                        <button className="btn ghost sm" onClick={() => { edit(d); show(true); link(""); scrollTop(); }}>
-                          <Icon d={I.edit} size={16} /> Edit
-                        </button>
-                        <button className="btn ghost sm" onClick={async () => {
-                          if (!confirm("Disconnect this device, clear its last position and issue a new link?")) return;
-                          try {
-                            const result = await api("renew", key, { id: d.id });
-                            copy(false);
-                            link(location.origin + "/?device#" + result.invite);
-                            setInviteTo(d.wa);
-                            show(false);
-                            save(await api("list", key));
-                            scrollTop();
-                          } catch (e) { warn(e.message); }
-                        }}>
-                          <Icon d={I.link} size={16} /> New link
-                        </button>
-                        <button className="btn danger sm" onClick={async () => {
-                          if (confirm("Revoke this device and erase its record?"))
-                            try { await api("delete", key, { id: d.id }); pick(""); save(await api("list", key)); notify("Device removed"); } catch (e) { warn(e.message); }
-                        }}>
-                          <Icon d={I.trash} size={16} /> Remove
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          <div className="legend">
-            <div className="legend-items">
-              <span><i className="dot ok" /> Inside</span>
-              <span><i className="dot bad" /> Outside</span>
-              <span><i className="dot warn" /> Uncertain</span>
-              <span><i className="dot idle" /> No recent fix</span>
-            </div>
-            <p>Blue pins mark saved locations. Grey dots show last known reports after 90 seconds.</p>
-          </div>
-          <Mark />
-        </div>
-      </aside>
-      <div className="map-frame">
-        <Atlas mine={mine} place={place} rows={filtered} selected={selected} pick={pickPin} view={view} />
-        {chosen && <div className="map-switch">
-          <button onClick={()=>setView({mode:"saved"})} aria-pressed={view.mode==="saved"}>Saved pin</button>
-          {reportedPoint(chosen) && <>
-            <button onClick={()=>setView({mode:"report"})} aria-pressed={view.mode==="report"}>{livePoint(chosen) ? "Current" : "Last known"}</button>
-            <button onClick={()=>setView({mode:"both"})} aria-pressed={view.mode==="both"}>Both · {distanceText(chosen)}</button>
-          </>}
-          <button aria-label="Show fleet" onClick={()=>pick("")}>×</button>
-        </div>}
-        <div className="map-summary"><span className="dot ok"/>{filtered.filter(d=>livePoint(d)).length} reporting <span>of {filtered.length} shown</span></div>
-      </div>
+      </Modal>}
       {toast && <div className="toast" role="status">{toast}</div>}
-    </main>
+    </div>
   );
 }
