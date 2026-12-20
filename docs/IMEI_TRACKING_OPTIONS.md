@@ -12,6 +12,9 @@ A web or mobile app **cannot locate an arbitrary phone from its IMEI alone**. Th
 
 Systems that claim "track any phone by IMEI" are in practice one of: an operator or law-enforcement platform with legal authority; an MDM for phones already enrolled; an IMEI **database lookup** (model, blacklist status, warranty) that does not give location; or a scam. Covert tracking of someone who has not agreed is illegal in most countries, including under Tanzania's personal data protection rules, and TrackerX will not be built to do it.
 
+## Web dashboard vs data source
+TrackerX can stay a pure web system. The website is only the screen; the location must come from a source that can see the phone: the operator's network, an MDM on the phone, or software on the phone. A browser page alone cannot read an IMEI or see a phone that is not running it. Routes 2 and 3 below are web-to-web integrations and need **no Android app**. The Android app (route 1) is only needed for GPS that continues after the browser is closed and for verifying the real IMEI without an MDM.
+
 ## What TrackerX does today
 - Stores each company phone's IMEI(s) as a **registered asset** (fingerprint + last four digits).
 - **Find by IMEI** returns that asset's record, its saved zone and its **latest report from the enrolled device** (current if fresh, "last known" if not), with distance from the assigned place.
