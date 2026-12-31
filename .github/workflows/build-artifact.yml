@@ -1,0 +1,24 @@
+name: Build artifact
+
+# Written by scripts/ci/connect_repo.py. Builds each push to main on GitHub and stages the artifact on the host.
+# It never activates anything: a person activates the release in the DeployX console.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Skips itself until scripts/ci/setup-repo.sh has set DEPLOY_HOST, so adding this file never causes a failed run.
+    if: vars.DEPLOY_HOST != ''
+    uses: ansyg/deployx/.github/workflows/build-artifact-reusable.yml@main
+    with:
+      app: trackx
+      host: ${{ vars.DEPLOY_HOST }}
+      remote-root: ${{ vars.DEPLOY_REMOTE_ROOT }}
+      known-hosts: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+    secrets:
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
